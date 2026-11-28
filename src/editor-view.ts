@@ -1,0 +1,490 @@
+import { translateRuntimeNotice, type Message, type Translate } from "./i18n";
+import { EditableFileView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
+import { CommandPayloadSchema } from "./core/domain/commands/schema";
+import type {
+  EditorToHostMessage, HostToEditorPayload
+} from "./core/editor-runtime/protocol";
+import { DocumentSession } from "./document-session";
+import { EditorInspector } from "./editor-inspector";
+import { DataGridModal } from "./data-grid-modal";
+import { editHtmlTable, readHtmlTable } from "./html-table";
+import type { InspectorSelection } from "./inspector-selection";
+import { EMBEDDED_CANVAS_REQUEST, EMBEDDED_CANVAS_URL } from "./embedded-canvas";
+import { prepareCanvasDocument, type CanvasDocument, type FileResources } from "./canvas-document";
+
+export const VIEW_TYPE = "sierrastudio-html";
+
+type FrameMessage = Exclude<EditorToHostMessage, { type: "selection" }> | {
+  source: "html-studio-agent";
+  type: "selection";
+  selection: InspectorSelection;
+} | {
+  source: "html-studio-agent";
+  type: "save-request" | "flushed";
+};
+
+class FileChanged extends Error {}
+
+export class HtmlEditorView extends EditableFileView {
+  private session: DocumentSession | null = null;
+  private activeFile: TFile | null = null;
+  private frame: HTMLIFrameElement | null = null;
+  private canvas: CanvasDocument | null = null;
+  private waitingForSource = false;
+  private port: MessagePort | null = null;
+  private renderId = 0;
+  private reading = true;
+  private ready = false;
+  private running = false;
+  private changedOnDisk = false;
+  private refreshAfterCommand = false;
+  private mounted = false;
+  private flushPending: Promise<void> | null = null;
+  private finishFlush: (() => void) | null = null;
+  private timeout: number | undefined;
+  private stage!: HTMLElement;
+  private inspector!: HTMLElement;
+  private inspectorPanel!: EditorInspector;
+  private restoreNodeId: string | undefined;
+  private message!: HTMLElement;
+  private status!: HTMLElement;
+  private details!: HTMLElement;
+  private modeButton!: HTMLButtonElement;
+  private undoButton!: HTMLButtonElement;
+  private redoButton!: HTMLButtonElement;
+  private saveButton!: HTMLButtonElement;
+  private reloadButton!: HTMLButtonElement;
+  private copyButton!: HTMLButtonElement;
+
+  constructor(
+    leaf: WorkspaceLeaf, private readonly resources: FileResources,
+    private readonly drafts: WeakMap<TFile, DocumentSession>, private readonly t: Translate
+  ) {
+    super(leaf);
+  }
+
+  getViewType(): string { return VIEW_TYPE; }
+  getIcon(): string { return "file-code"; }
+  canAcceptExtension(extension: string): boolean { return /^(html|htm)$/i.test(extension); }
+
+  async onOpen(): Promise<void> {
+    this.mount();
+  }
+
+  private mount(): void {
+    if (this.mounted) return;
+    this.mounted = true;
+    this.contentEl.addClass("ss-html-editor");
+    const frameWindow = this.contentEl.ownerDocument.defaultView ?? window;
+    this.registerDomEvent(frameWindow, "message", this.connectFrame);
+    this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (file === this.activeFile) void this.checkDisk();
+    }));
+    const toolbar = this.contentEl.createDiv({ cls: "ss-html-toolbar" });
+    this.modeButton = this.button(toolbar, "进入编辑", () => this.toggleMode());
+    this.undoButton = this.button(toolbar, "撤销", () => this.step(false));
+    this.redoButton = this.button(toolbar, "重做", () => this.step(true));
+    this.saveButton = this.button(toolbar, "保存", () => this.save(), "mod-cta");
+    this.reloadButton = this.button(toolbar, "读取磁盘版本", () => this.reload());
+    this.copyButton = this.button(toolbar, "另存编辑副本", () => this.saveCopy());
+    this.status = toolbar.createSpan({ cls: "ss-html-status", attr: { role: "status" } });
+
+    const layout = this.contentEl.createDiv({ cls: "ss-html-layout" });
+    this.stage = layout.createDiv({ cls: "ss-html-canvas" });
+    this.inspector = layout.createDiv({ cls: "ss-html-inspector" });
+    this.inspectorPanel = new EditorInspector(this.app, this.inspector, this.t, {
+      send: (payload) => this.send(payload),
+      editTable: (tableId) => { void this.openTable(tableId); },
+      imageSource: (value) => {
+        const source = this.canvas?.restoreAuthorUrls(value);
+        return typeof source === "string" ? source : "";
+      },
+      replaceImage: (path) => {
+        this.refreshAfterCommand = true;
+        this.send({ action: "set-attribute", name: "src", value: path });
+      }
+    });
+    this.message = this.contentEl.createDiv({ cls: "ss-html-message" });
+    this.details = this.contentEl.createEl("details", { cls: "ss-html-details" });
+    this.inspectorPanel.setSelection(null);
+    this.updateToolbar();
+  }
+
+  async onLoadFile(file: TFile): Promise<void> {
+    this.mount();
+    this.activeFile = file;
+    this.setMessage("");
+    try {
+      const draft = this.drafts.get(file);
+      const current = await this.app.vault.read(file);
+      if (this.activeFile !== file) return;
+      this.session = draft ?? new DocumentSession(current);
+      if (draft) this.drafts.delete(file);
+      this.changedOnDisk = Boolean(draft && draft.source !== current);
+      this.reading = !draft;
+      if (draft) this.setMessage(this.t("已恢复此标签页里未保存的更改。"));
+      await this.render();
+    } catch (error) {
+      this.report("读取 HTML 失败", error);
+      this.updateToolbar();
+    }
+  }
+
+  async onUnloadFile(file: TFile): Promise<void> {
+    if (this.activeFile !== file) return;
+    await this.flush();
+    if (this.session?.dirty) this.drafts.set(file, this.session);
+    this.reset();
+  }
+
+  async onClose(): Promise<void> {
+    if (this.activeFile) await this.onUnloadFile(this.activeFile);
+    this.reset();
+  }
+
+  async onRename(file: TFile): Promise<void> {
+    await super.onRename(file);
+    if (this.activeFile === file) {
+      await this.flush();
+      await this.render();
+    }
+  }
+
+  private reset(): void {
+    this.renderId++;
+    this.activeFile = null;
+    this.session = null;
+    this.changedOnDisk = false;
+    this.closeFrame();
+    this.updateToolbar();
+  }
+
+  private button(parent: HTMLElement, label: Message, action: () => void | Promise<void>, cls?: string): HTMLButtonElement {
+    const button = parent.createEl("button", { text: this.t(label), cls, attr: { type: "button" } });
+    button.addEventListener("click", () => { void action(); });
+    return button;
+  }
+
+  refreshLanguage(): void {
+    if (!this.mounted) return;
+    this.updateToolbar();
+    this.inspectorPanel.refreshLanguage();
+    if (this.frame) this.frame.title = this.t("HTML 画布");
+  }
+
+  private updateToolbar(): void {
+    if (!this.mounted) return;
+    this.modeButton.setText(this.t(this.reading ? "进入编辑" : "返回预览"));
+    this.undoButton.setText(this.t("撤销"));
+    this.redoButton.setText(this.t("重做"));
+    this.saveButton.setText(this.t("保存"));
+    this.reloadButton.setText(this.t("读取磁盘版本"));
+    this.copyButton.setText(this.t("另存编辑副本"));
+    this.modeButton.disabled = this.running || !this.session;
+    this.undoButton.hidden = this.reading;
+    this.redoButton.hidden = this.reading;
+    this.undoButton.disabled = !this.session?.canUndo || this.running;
+    this.redoButton.disabled = !this.session?.canRedo || this.running;
+    this.saveButton.hidden = this.reading && !this.session?.dirty;
+    this.saveButton.disabled = this.running || !this.session || this.changedOnDisk;
+    this.copyButton.hidden = !this.changedOnDisk || !this.session?.dirty;
+    this.copyButton.disabled = this.running;
+    this.reloadButton.hidden = !this.changedOnDisk || !!this.session?.dirty;
+    this.reloadButton.disabled = this.running;
+    this.status.setText(this.changedOnDisk ? this.t("磁盘文件已更新")
+      : this.session?.dirty ? this.t("有未保存的更改")
+      : this.session ? (this.reading ? this.t("预览") : this.ready ? this.t("编辑") : this.t("正在载入画布")) : "");
+    this.inspector.hidden = this.reading;
+  }
+
+  private setMessage(message: string): void {
+    this.message.setText(message);
+    this.message.hidden = !message;
+  }
+
+  private report(prefix: Message, error: unknown): void {
+    this.setMessage(this.t(prefix) + ": " + (error instanceof Error ? error.message : String(error)));
+  }
+
+  private async checkDisk(): Promise<void> {
+    const file = this.activeFile;
+    const session = this.session;
+    if (!file || !session) return;
+    try {
+      const current = await this.app.vault.read(file);
+      if (this.session === session && current !== session.source && !this.running) {
+        this.changedOnDisk = true;
+        this.updateToolbar();
+      }
+    } catch (error) {
+      this.report("无法检查磁盘版本", error);
+    }
+  }
+
+  private async reload(): Promise<void> {
+    const file = this.activeFile;
+    if (!file || this.running) return;
+    await this.flush();
+    if (this.session?.dirty || file !== this.activeFile) return;
+    try {
+      const html = await this.app.vault.read(file);
+      if (file !== this.activeFile || this.session?.dirty) return;
+      this.session = new DocumentSession(html);
+      this.changedOnDisk = false;
+      this.setMessage("");
+      await this.render();
+    } catch (error) { this.report("读取磁盘版本失败", error); }
+  }
+
+  private async toggleMode(): Promise<void> {
+    if (this.running || !this.session) return;
+    await this.flush();
+    if (!this.session) return;
+    this.reading = !this.reading;
+    await this.render();
+  }
+
+  private async step(forward: boolean): Promise<void> {
+    if (this.running || this.reading) return;
+    await this.flush();
+    if (forward) this.session?.redo();
+    else this.session?.undo();
+    await this.render(this.inspectorPanel.nodeId);
+  }
+
+  private async save(): Promise<void> {
+    await this.saveDocument(false);
+  }
+
+  private async saveCopy(): Promise<void> {
+    await this.saveDocument(true);
+  }
+
+  private async saveDocument(copy: boolean): Promise<void> {
+    const file = this.activeFile;
+    const session = this.session;
+    if (this.running || !file || !session) return;
+    this.running = true;
+    try {
+      await this.flush();
+      if (this.session !== session) return;
+      if (!session.dirty) {
+        new Notice(this.t("没有需要保存的改动"));
+        return;
+      }
+      this.updateToolbar();
+      const snapshot = session.snapshot();
+      const vault = this.app.vault;
+      if (!copy) {
+        await vault.process(file, (current) => {
+          if (current !== snapshot.expected) throw new FileChanged();
+          return snapshot.html;
+        });
+        session.markSaved(snapshot.html, snapshot.working);
+        this.changedOnDisk = false;
+        const confirmation = this.t("保存成功 · {0}", file.name);
+        this.setMessage(confirmation);
+        new Notice(confirmation);
+      } else {
+        const folder = file.parent?.path;
+        const prefix = folder && folder !== "/" ? folder + "/" : "";
+        let suffix = "";
+        const name = file.basename + " - HTMLeditor+ " + this.t("编辑副本");
+        for (let index = 2; vault.getAbstractFileByPath(prefix + name + suffix + "." + file.extension); index++) {
+          suffix = " " + index;
+        }
+        const saved = await vault.create(prefix + name + suffix + "." + file.extension, snapshot.html);
+        const confirmation = this.t("编辑副本已保存 · {0}", saved.name);
+        this.setMessage(confirmation);
+        new Notice(confirmation);
+      }
+    } catch (error) {
+      if (error instanceof FileChanged) {
+        this.changedOnDisk = true;
+        this.setMessage(this.t("磁盘文件已被修改。可以把当前更改另存为副本。"));
+      } else {
+        this.report("保存失败", error);
+      }
+    } finally {
+      this.running = false;
+      this.updateToolbar();
+      void this.checkDisk();
+    }
+  }
+
+  private closeFrame(): void {
+    this.finishFlush?.();
+    if (this.timeout !== undefined) window.clearTimeout(this.timeout);
+    this.port?.close();
+    this.port = null;
+    this.frame?.remove();
+    this.frame = null;
+    this.canvas = null;
+    this.waitingForSource = false;
+    this.ready = false;
+    this.restoreNodeId = undefined;
+    this.refreshAfterCommand = false;
+  }
+
+  private async render(restoreNodeId?: string): Promise<void> {
+    const file = this.activeFile;
+    const session = this.session;
+    if (!file || !session) return;
+    const version = ++this.renderId;
+    const editing = !this.reading;
+    this.closeFrame();
+    this.restoreNodeId = restoreNodeId;
+    this.stage.empty();
+    const loading = this.stage.createDiv({ cls: "ss-html-loading", text: this.t("正在载入 HTML…") });
+    this.details.empty();
+    this.details.hidden = true;
+    this.inspectorPanel.setSelection(null);
+    this.updateToolbar();
+    try {
+      const prepared = await prepareCanvasDocument(session.working, file.path, this.resources, editing);
+      if (version !== this.renderId) return;
+      this.canvas = prepared;
+      const frame = this.stage.ownerDocument.createElement("iframe");
+      frame.title = this.t("HTML 画布");
+      frame.referrerPolicy = "no-referrer";
+      if (prepared.nestedSrcdoc) {
+        // A data: document remains isolated from Obsidian even with
+        // allow-same-origin. Its own about:srcdoc children can share its origin.
+        this.waitingForSource = true;
+        frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+        frame.src = EMBEDDED_CANVAS_URL;
+      } else {
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.srcdoc = prepared.html;
+      }
+      this.frame = frame;
+      this.stage.appendChild(frame);
+      loading.remove();
+      if (prepared.issues.length) {
+        this.details.hidden = false;
+        this.details.createEl("summary", { text: this.t("有资源未载入（{0}）", prepared.issues.length) });
+        const list = this.details.createEl("ul");
+        for (const issue of prepared.issues) list.createEl("li", { text: issue });
+      }
+      if (editing || prepared.nestedSrcdoc) this.timeout = window.setTimeout(() => {
+        if (version !== this.renderId) return;
+        if (this.waitingForSource) this.setMessage(this.t("内嵌演示画布未能加载。"));
+        else if (editing && !this.ready) this.setMessage(this.t("编辑画布未就绪，可以返回预览后重试。"));
+      }, 8000);
+    } catch (error) {
+      if (version === this.renderId) {
+        loading.remove();
+        this.report("载入画布失败", error);
+      }
+    }
+  }
+
+  private readonly connectFrame = (event: MessageEvent): void => {
+    if (!this.frame || event.source !== this.frame.contentWindow || event.origin !== "null") return;
+    const port = event.ports[0];
+    if (!port) return;
+    if (event.data?.source === EMBEDDED_CANVAS_REQUEST && this.waitingForSource && this.canvas) {
+      this.waitingForSource = false;
+      port.postMessage(this.canvas.html);
+      port.close();
+      return;
+    }
+    if (this.reading || this.port || this.waitingForSource || event.data?.source !== "sierrastudio-editor-port") return;
+    this.port = port;
+    this.port.onmessage = (message: MessageEvent<FrameMessage>) => this.receive(message.data);
+  };
+
+  private receive(message: FrameMessage): void {
+    if (message?.source !== "html-studio-agent" || !this.session || this.reading) return;
+    switch (message.type) {
+      case "ready":
+        this.ready = true;
+        if (this.restoreNodeId) {
+          this.send({ action: "locate-node", nodeId: this.restoreNodeId });
+          this.restoreNodeId = undefined;
+        }
+        this.updateToolbar();
+        break;
+      case "flushed":
+        this.finishFlush?.();
+        break;
+      case "save-request":
+        void this.save();
+        break;
+      case "selection":
+        this.inspectorPanel.setSelection(message.selection);
+        break;
+      case "command": {
+        const safe = CommandPayloadSchema.safeParse(this.canvas?.restoreAuthorUrls(message.payload));
+        if (!safe.success) return;
+        try {
+          this.session.apply(safe.data);
+          this.updateToolbar();
+          if (this.refreshAfterCommand && safe.data.type === "attribute.set") {
+            this.refreshAfterCommand = false;
+            void this.render();
+          }
+        } catch (error) {
+          this.report("无法应用编辑", error);
+          void this.render();
+        }
+        break;
+      }
+      case "history-request":
+        void this.step(message.direction === "redo");
+        break;
+      case "notice":
+        new Notice(translateRuntimeNotice(message.message, this.t));
+        break;
+    }
+  }
+
+  private send(payload: HostToEditorPayload): void {
+    this.frame?.contentWindow?.postMessage({ source: "html-studio-host", ...payload }, "*");
+  }
+
+  private flush(): Promise<void> {
+    const port = this.port;
+    if (!port || !this.ready) return Promise.resolve();
+    if (this.flushPending) return this.flushPending;
+    this.flushPending = new Promise((resolve) => {
+      const timer = window.setTimeout(() => finish(), 500);
+      const finish = (): void => {
+        window.clearTimeout(timer);
+        this.finishFlush = null;
+        this.flushPending = null;
+        resolve();
+      };
+      this.finishFlush = finish;
+      port.postMessage("flush");
+    });
+    return this.flushPending;
+  }
+
+  private async openTable(tableId: string): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    await this.flush();
+    if (session !== this.session) return;
+    const rows = readHtmlTable(session.working, tableId, this.t);
+    if (!rows?.some((row) => row.some((cell) => !cell.readOnly))) {
+      new Notice(this.t("这个表格的内容由页面脚本生成，或没有可保存的文本单元格。"));
+      return;
+    }
+    new DataGridModal(this.app, this.t, this.t("编辑 HTML 表格"), rows, async (changes) => {
+      if (session !== this.session) return false;
+      try {
+        const command = editHtmlTable(session.working, tableId, rows, changes, this.t);
+        session.apply(command);
+        this.updateToolbar();
+        this.setMessage(this.t("表格数据已应用"));
+        if (command.html.length > 0) await this.render(this.inspectorPanel.nodeId);
+        else this.send({ action: "apply-command", payload: command });
+        return true;
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+        return false;
+      }
+    }).open();
+  }
+}

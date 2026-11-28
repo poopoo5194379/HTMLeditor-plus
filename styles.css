@@ -1,0 +1,164 @@
+.ss-html-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+.ss-html-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.ss-html-status {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.ss-html-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.ss-html-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: white;
+}
+.ss-html-canvas iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.ss-html-inspector {
+  width: clamp(215px, 32%, 330px);
+  max-width: 48%;
+  flex-shrink: 0;
+  padding: var(--size-4-3);
+  overflow: auto;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+.ss-html-inspector h5 { margin: 0 0 var(--size-4-3); }
+.ss-html-inspector button { margin: 0 var(--size-4-1) var(--size-4-2) 0; }
+.ss-html-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin-bottom: var(--size-4-2);
+}
+.ss-html-field input[type=checkbox] { align-self: flex-start; }
+.ss-html-field textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+.ss-html-loading {
+  padding: var(--size-4-5);
+  color: #444;
+}
+.ss-html-selection-hint, .ss-html-details { color: var(--text-muted); }
+.ss-html-message, .ss-html-details {
+  padding: var(--size-4-2) var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+}
+.ss-html-details { max-height: 22%; overflow: auto; }
+.ss-html-details ul { margin-block: var(--size-4-2) 0; overflow-wrap: anywhere; }
+.ss-html-editor [hidden] { display: none !important; }
+.ss-html-inspector-title { margin: 0 0 var(--size-4-3); }
+.ss-html-selection-name { margin: 0 0 var(--size-4-2); color: var(--text-muted); }
+.ss-html-inspector-nav select {
+  width: 100%;
+  margin-bottom: var(--size-4-2);
+}
+.ss-html-inspector-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  margin: 0 0 var(--size-4-3);
+  gap: 3px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.ss-html-inspector-tabs button {
+  margin: 0;
+  padding: 0 var(--size-4-1);
+  background: transparent;
+  box-shadow: none;
+}
+.ss-html-inspector-tabs button.is-active {
+  background: var(--interactive-normal);
+  box-shadow: var(--input-shadow);
+  color: var(--text-normal);
+}
+.ss-html-field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--size-4-2);
+}
+.ss-html-field-pair input { width: 100%; min-width: 0; }
+.ss-html-field input[type="color"] {
+  min-height: var(--input-height);
+  width: 100%;
+}
+.ss-html-action-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.ss-html-action-row button[aria-pressed="true"] {
+  color: var(--text-accent);
+  background: var(--background-modifier-hover);
+}
+.ss-html-section + .ss-html-section {
+  margin-top: var(--size-4-3);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+.ss-html-json { margin: 0 0 var(--size-4-2); }
+.ss-html-json summary { cursor: pointer; margin-bottom: var(--size-4-2); }
+
+.ss-html-data-modal.modal { width: min(900px, calc(100vw - 48px)); }
+.ss-html-data-scroll {
+  max-height: 62vh;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+.ss-html-data-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+.ss-html-data-grid th, .ss-html-data-grid td {
+  min-width: 100px;
+  padding: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-inline-end: 1px solid var(--background-modifier-border);
+}
+.ss-html-data-grid th { background: var(--background-secondary); text-align: left; }
+.ss-html-data-grid textarea {
+  display: block;
+  width: 100%;
+  min-height: 2.15em;
+  padding: var(--size-4-2);
+  border: 0;
+  border-radius: 0;
+  resize: vertical;
+  background: transparent;
+}
+.ss-html-data-grid textarea:focus { outline: 1px solid var(--interactive-accent); outline-offset: -1px; }
+.ss-html-data-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-4);
+}

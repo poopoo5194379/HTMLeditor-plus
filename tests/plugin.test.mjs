@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
+import { build } from "esbuild";
+
+async function loadModule(file) {
+  const result = await build({
+    entryPoints: [file],
+    bundle: true, platform: "node", format: "cjs", packages: "external", write: false
+  });
+  const module = { exports: {} };
+  const load = new Function("require", "module", "exports", result.outputFiles[0].text);
+  load(createRequire(import.meta.url), module, module.exports);
+  return module.exports;
+}
+
+const [documentModule, canvasModule] = await Promise.all([
+  loadModule("src/document-session.ts"), loadModule("src/canvas-document.ts")
+]);
+
+test("edits and history are based on source HTML, including fragments and saved chart anchors", () => {
+  const { DocumentSession } = documentModule;
+  const source = '<p onclick="this.hidden=true">原文字</p>';
+  const session = new DocumentSession(source);
+  assert.equal(session.dirty, false);
+  assert.match(session.working, /<body><p/);
+  const id = session.working.match(/data-hs-id="([^"]+)"/)[1];
+  session.apply({ type: "text.set", nodeId: id, before: "原文字", after: "新文字" });
+  assert.equal(session.dirty, true);
+  assert.match(session.working, /onclick="this.hidden=true"/);
+  session.undo();
+  assert.equal(session.dirty, false);
+  session.redo();
+  session.apply({ type: "chart.patch", chartKey: "echarts:node:" + id, before: {}, after: { title: "趋势" } });
+  const first = session.snapshot();
+  assert.equal(first.expected, source);
+  const reopened = new DocumentSession(first.html);
+  assert.match(reopened.working, new RegExp('data-hs-id="' + id + '"'));
+  assert.equal(reopened.snapshot().html.match(/data-hs-chart-runtime/g).length, 1);
+});
+
+test("packages only permitted resources and keeps rewritten URLs out of persisted edits", async () => {
+  const { DocumentSession } = documentModule;
+  const { prepareCanvasDocument } = canvasModule;
+  const source = `<html><head>
+    <link href="styles/report.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script src="https://example.invalid/unknown.js"></script>
+    <script src="../.obsidian/private.js"></script>
+  </head><body><img src="img%20a.svg"></body></html>`;
+  const files = new Map([
+    ["reports/styles/report.css", '@import "./theme.css" screen;'],
+    ["reports/styles/theme.css", 'body { background: url("../img%20a.svg"); }'],
+    ["reports/img a.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>']
+  ]);
+  const calls = [];
+  const resources = {
+    read: async (path) => { calls.push(path); return files.has(path) ? Buffer.from(files.get(path)) : null; },
+    vendor: async (file) => file === "chart.umd.min.js" ? Buffer.from("window.Chart = 1") : null
+  };
+  const session = new DocumentSession(source);
+  const canvas = await prepareCanvasDocument(session.working, "reports/a.html", resources, false);
+  assert.match(canvas.html, /<style>\s*@media screen\s*\{\s*body\s*\{\s*background:/);
+  assert.match(canvas.html, /data:text\/javascript;base64/);
+  assert.deepEqual(canvas.issues.sort(), ["../.obsidian/private.js", "https://example.invalid/unknown.js"]);
+  assert.equal(calls.some((name) => name.includes(".obsidian")), false);
+  const previewSrc = canvas.html.match(/<img[^>]+src="([^"]+)"/)[1];
+  assert.match(previewSrc, /^data:image\/svg\+xml/);
+  assert.equal(canvas.restoreAuthorUrls(previewSrc), "img%20a.svg");
+  assert.match(session.snapshot().html, /styles\/report.css/);
+});
+
+test("the saved Chart.js bootstrap restores data without replacing option resolvers", async () => {
+  const { injectChartOverrideBootstrap } = await loadModule("src/chart-override-bootstrap.ts");
+  const canvas = {
+    getAttribute: (name) => name === "data-hs-id" ? "node_chart" : null
+  };
+  const chart = {
+    canvas,
+    config: { data: { labels: ["A"], datasets: [{ data: [3] }] } },
+    options: {
+      get plugins() { return { title: {}, legend: {} }; },
+      set plugins(value) { throw new Error("unexpected resolver replacement: " + value); }
+    },
+    update: () => {}, resize: () => {}
+  };
+  const manifest = JSON.stringify({
+    "chartjs:node:node_chart": { legendVisible: true, data: { series: [{ data: [16] }] } }
+  });
+  const exported = injectChartOverrideBootstrap('<html><body><script data-hs-chart-manifest></script></body></html>');
+  const script = exported.match(/<script data-hs-chart-runtime>([\s\S]+?)<\/script>/)[1];
+  runInNewContext(script, {
+    window: { Chart: { instances: { one: chart } }, setTimeout: (callback) => callback(), addEventListener: () => {} },
+    document: { querySelector: () => ({ textContent: manifest }) }
+  });
+  assert.equal(chart.config.data.datasets[0].data[0], 16);
+});
+
+test("HTML table edits keep inline tags and detect a stale cell", async () => {
+  const { readHtmlTable, editHtmlTable } = await loadModule("src/html-table.ts");
+  const html = '<html><head></head><body><table data-hs-id="t"><tbody><tr><td data-hs-id="a"><strong>24</strong> 件</td><td data-hs-id="b">29</td></tr></tbody></table></body></html>';
+  const rows = readHtmlTable(html, "t");
+  const command = editHtmlTable(html, "t", rows, new Map([["a", "32 件"], ["b", "46"]]));
+  assert.deepEqual(command.html, [{ nodeId: "a", before: "<strong>24</strong> 件", after: "<strong>32</strong> 件" }]);
+  assert.deepEqual(command.texts, [{ nodeId: "b", before: "29", after: "46" }]);
+  assert.throws(() => editHtmlTable(html.replace("24", "28"), "t", rows, new Map([["a", "32 件"]])), /表格已修改/);
+});
+
+test("chart grid edits preserve per-point styling and reject invalid numbers", async () => {
+  const { chartGrid, patchChartGrid } = await loadModule("src/chart-grid.ts");
+  const data = { labels: ["A"], series: [{ name: "销量", data: [{ value: 24, itemStyle: { color: "red" } }] }] };
+  assert.equal(chartGrid(data)[1][1].text, "24");
+  const changed = patchChartGrid(data, new Map([["0:0", "32"]]));
+  assert.deepEqual(changed.series[0].data, [{ value: 32, itemStyle: { color: "red" } }]);
+  assert.equal(data.series[0].data[0].value, 24);
+  assert.throws(() => patchChartGrid(data, new Map([["0:0", "abc"]])), /填入数字/);
+});

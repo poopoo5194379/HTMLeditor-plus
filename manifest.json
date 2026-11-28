@@ -1,0 +1,9 @@
+{
+  "id": "sierrastudio-html-editor",
+  "name": "HTMLeditor+",
+  "version": "0.3.0",
+  "minAppVersion": "1.7.2",
+  "description": "Open, preview, and visually edit HTML documents, tables, and charts in your vault.",
+  "author": "SierraStudio",
+  "isDesktopOnly": true
+}

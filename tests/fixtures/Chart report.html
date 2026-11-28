@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>SierraStudio 图表验证</title>
+  <link rel="stylesheet" href="assets/report.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+  <script src="https://cdn.plot.ly/plotly-3.7.0.min.js"></script>
+  <script src="assets/report.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1 id="headline">季度渠道报告</h1>
+    <button id="check" onclick="this.textContent = '交互正常'">验证交互</button>
+    <img id="sample" src="assets/cover%20sample.svg" alt="资源测试">
+    <div id="echart"></div>
+    <div class="chartjs"><canvas id="chartjs"></canvas></div>
+    <div id="plotly"></div>
+    <div id="built-in" style="width: min(100%, 680px); height: 220px;" data-hs-chart="echarts-bar" data-hs-chart-data='{"type":"bar","xAxis":["甲","乙"],"series":[{"name":"访问","data":[12,18]}],"color":"#135681","title":"SierraStudio 内置图表","legendVisible":true}'></div>
+    <table id="data-table">
+      <thead><tr><th>渠道</th><th>销量</th></tr></thead>
+      <tbody><tr><td>门店</td><td><strong>24</strong> 件</td></tr><tr><td>线上</td><td>29</td></tr></tbody>
+    </table>
+    <section id="module-host" style="position:relative; min-height:160px;">
+      <article id="module-to-move"><h2>测试模块</h2></article>
+    </section>
+  </main>
+</body>
+</html>

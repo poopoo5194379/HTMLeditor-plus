@@ -1,0 +1,25 @@
+document.addEventListener("DOMContentLoaded", () => {
+  const editorWindow = window as typeof window & { echarts?: typeof bundledECharts };
+  const charts = editorWindow.echarts ?? bundledECharts;
+  editorWindow.echarts = charts;
+  const resize = new ResizeObserver((entries) => {
+    for (const entry of entries) charts.getInstanceByDom(entry.target as HTMLElement)?.resize();
+  });
+  for (const node of document.querySelectorAll<HTMLElement>("[data-hs-chart]")) {
+    if (charts.getInstanceByDom(node)) continue;
+    try {
+      const config: ChartBlockData = node.dataset.hsChartData
+        ? JSON.parse(node.dataset.hsChartData)
+        : getDefaultChartData();
+      if (!config.style) {
+        const original = node.querySelector<SVGSVGElement>("svg");
+        const style = original && styleProfileForSvg(original);
+        if (style) config.style = style;
+      }
+      charts.init(node).setOption(buildEChartsOption(config));
+      resize.observe(node);
+    } catch (error) {
+      console.error("Could not start SierraStudio chart", error);
+    }
+  }
+}, { once: true });

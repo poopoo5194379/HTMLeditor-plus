@@ -1,0 +1,358 @@
+import { Buffer } from "node:buffer";
+import { parseHTML } from "linkedom";
+import postcss, { type ChildNode } from "postcss";
+import valueParser from "postcss-value-parser";
+import { injectChartOverrideBootstrap } from "./chart-override-bootstrap";
+import {
+  detectRuntimeDependency, RUNTIME_DEPENDENCIES
+} from "./core/domain/document/runtime-dependencies";
+
+export interface FileResources {
+  read(path: string, limit: number): Promise<Uint8Array | null>;
+  vendor(file: string): Promise<Uint8Array | null>;
+}
+
+const types: Record<string, string> = {
+  css: "text/css", js: "text/javascript", mjs: "text/javascript",
+  svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  gif: "image/gif", avif: "image/avif", bmp: "image/bmp", webp: "image/webp", ico: "image/x-icon",
+  woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+  mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", ogg: "audio/ogg", wav: "audio/wav"
+};
+
+const csp = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline' 'unsafe-eval' data:",
+  "style-src 'unsafe-inline' data:",
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "font-src data:",
+  "connect-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'"
+].join("; ");
+
+function extension(path: string): string {
+  return path.split(".").pop()?.toLowerCase() ?? "";
+}
+
+function vendorFile(url: string): string | undefined {
+  const normalized = url.startsWith("//") ? "https:" + url : url;
+  const id = detectRuntimeDependency(normalized);
+  if (id) return RUNTIME_DEPENDENCIES[id].runtimeUrl.split("/").pop();
+  // jsDelivr and unpkg also serve the package's default entry point.
+  const match = normalized.match(/^https:\/\/(?:cdn\.jsdelivr\.net\/npm|unpkg\.com)\/(chart\.js|echarts|echarts-wordcloud|d3)(?:@[\w.^~+-]+)?\/?$/i);
+  if (!match) return;
+  const packageName = match[1]?.toLowerCase();
+  return packageName === "chart.js" ? "chart.umd.min.js" : packageName + ".min.js";
+}
+
+function resolvePath(source: string, base: string): { path: string; fragment: string } | null {
+  const reference = source.trim();
+  if (reference === "" || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(reference)) return null;
+  const hash = reference.indexOf("#");
+  const fragment = hash === -1 ? "" : reference.slice(hash);
+  const encodedPath = reference.split(/[?#]/, 1)[0] ?? "";
+  let name: string;
+  try { name = decodeURIComponent(encodedPath); } catch { return null; }
+  if (!name || /[\\:\u0000-\u001f]/.test(name) || name.startsWith("//")) return null;
+  const parts = name.startsWith("/") ? [] : base.split("/").slice(0, -1);
+  for (const part of name.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!parts.length) return null;
+      parts.pop();
+    } else {
+      if (part.startsWith(".")) return null;
+      parts.push(part);
+    }
+  }
+  return { path: parts.join("/"), fragment };
+}
+
+function encode(bytes: Uint8Array, type: string, parameter = ""): string {
+  return "data:" + type + parameter + ";base64," + Buffer.from(bytes).toString("base64");
+}
+
+export interface CanvasDocument {
+  html: string;
+  nestedSrcdoc: boolean;
+  issues: string[];
+  restoreAuthorUrls(value: unknown): unknown;
+}
+
+export async function prepareCanvasDocument(
+  html: string, path: string, files: FileResources, editor: boolean
+): Promise<CanvasDocument> {
+  const document = parseHTML(html).document;
+  const issues = new Set<string>();
+  const authorUrls = new Map<string, string>();
+  const localFiles = new Map<string, Uint8Array | null>();
+  let loadedBytes = 0;
+  const decoder = new TextDecoder();
+  const usesSrcdoc = (code: string): boolean =>
+    /(?:\.\s*srcdoc\s*=|\[\s*["']srcdoc["']\s*\]\s*=|setAttribute\s*\(\s*["']srcdoc["'])/i.test(code);
+  let nestedSrcdoc = Boolean(document.querySelector("iframe[srcdoc]"))
+    || [...document.querySelectorAll("script:not([src])")].some((script) => usesSrcdoc(script.textContent ?? ""));
+
+  function issue(source: string): void {
+    if (issues.size < 16) issues.add(source.slice(0, 220));
+  }
+
+  async function readLocal(name: string): Promise<Uint8Array | null> {
+    if (localFiles.has(name)) return localFiles.get(name) ?? null;
+    const limit = Math.min(16 * 1024 ** 2, 32 * 1024 ** 2 - loadedBytes);
+    const bytes = limit > 0 && localFiles.size < 160 ? await files.read(name, limit) : null;
+    if (bytes) loadedBytes += bytes.length;
+    localFiles.set(name, bytes);
+    return bytes;
+  }
+
+  async function resource(reference: string, base: string, as?: "script"): Promise<string | null> {
+    const value = reference.trim();
+    if (!value || value.startsWith("#") || /^data:/i.test(value)) return value;
+
+    if (as === "script") {
+      const file = vendorFile(value);
+      if (file) {
+        const bytes = await files.vendor(file);
+        if (bytes) return encode(bytes, "text/javascript");
+      }
+    }
+
+    const target = resolvePath(value, base);
+    const type = target && types[extension(target.path)];
+    if (!target || !type || (as === "script" && type !== "text/javascript")
+) {
+      issue(value);
+      return null;
+    }
+    const bytes = await readLocal(target.path);
+    if (!bytes) {
+      issue(value);
+      return null;
+    }
+    if (as === "script" && !nestedSrcdoc) nestedSrcdoc = usesSrcdoc(decoder.decode(bytes));
+    const encoded = encode(bytes, type, ";sierra=" + authorUrls.size) + target.fragment;
+    authorUrls.set(encoded, reference);
+    return encoded;
+  }
+
+  async function rewriteValue(css: string, base: string): Promise<string> {
+    const parsed = valueParser(css);
+    const urls: Array<{ original: string; replace(next: string): void }> = [];
+    parsed.walk((node) => {
+      if (node.type !== "function" || node.value.toLowerCase() !== "url") return;
+      const value = node.nodes[0];
+      if (!value) return false;
+      urls.push({
+        original: value.value,
+        replace: (next) => { node.nodes = [{ ...value, type: "string", value: next, quote: '"' }]; }
+      });
+      return false;
+    });
+    for (const url of urls) {
+      const resolved = await resource(url.original, base);
+      url.replace(resolved ?? "data:,");
+    }
+    return parsed.toString();
+  }
+
+  async function stylesheet(reference: string, base: string, parents: string[]): Promise<string | null> {
+    const file = resolvePath(reference, base);
+    if (!file || extension(file.path) !== "css" || parents.includes(file.path) || parents.length >= 12) {
+      issue(reference);
+      return null;
+    }
+    const bytes = await readLocal(file.path);
+    if (!bytes) {
+      issue(reference);
+      return null;
+    }
+    return rewriteCss(decoder.decode(bytes), file.path, [...parents, file.path]);
+  }
+
+  async function inlineImport(rule: postcss.AtRule, base: string, parents: string[]): Promise<void> {
+    const tokens = valueParser(rule.params).nodes.filter((token) => token.type !== "space" && token.type !== "comment");
+    const source = tokens.shift();
+    const name = source?.type === "string" ? source.value :
+      source?.type === "function" && source.value.toLowerCase() === "url" ? source.nodes[0]?.value : undefined;
+    const css = name && await stylesheet(name, base, parents);
+    if (!css) {
+      rule.remove();
+      return;
+    }
+    let nodes: ChildNode[];
+    try { nodes = postcss.parse(css).nodes; } catch {
+      issue(name);
+      rule.remove();
+      return;
+    }
+    const layer = tokens[0];
+    if (layer?.value.toLowerCase() === "layer" && (layer.type === "word" || layer.type === "function")) tokens.shift();
+    const supports = tokens[0];
+    if (supports?.value.toLowerCase() === "supports" && supports.type === "function") tokens.shift();
+    const mediaStart = tokens[0]?.sourceIndex;
+    if (mediaStart !== undefined) nodes = [postcss.atRule({ name: "media", params: rule.params.slice(mediaStart), nodes })];
+    if (supports?.type === "function" && supports.value.toLowerCase() === "supports") {
+      const condition = valueParser.stringify(supports.nodes);
+      nodes = [postcss.atRule({ name: "supports", params: condition.startsWith("(") ? condition : "(" + condition + ")", nodes })];
+    }
+    if (layer?.value.toLowerCase() === "layer" && (layer.type === "word" || layer.type === "function")) {
+      nodes = [postcss.atRule({ name: "layer", params: layer.type === "function" ? valueParser.stringify(layer.nodes) : "", nodes })];
+    }
+    rule.replaceWith(...nodes);
+  }
+  async function rewriteCss(css: string, base: string, parents: string[] = []): Promise<string> {
+    let root: postcss.Root;
+    try { root = postcss.parse(css); } catch {
+      issue(base + " (CSS)");
+      return css;
+    }
+    const declarations: postcss.Declaration[] = [];
+    const imports: postcss.AtRule[] = [];
+    root.walkDecls((node) => { if (/url\(/i.test(node.value)) declarations.push(node); });
+    root.walkAtRules(/^import$/i, (node) => { imports.push(node); });
+    for (const node of declarations) node.value = await rewriteValue(node.value, base);
+    for (const node of imports) await inlineImport(node, base, parents);
+    return root.toString();
+  }
+
+  async function rewriteSrcset(value: string): Promise<string> {
+    // URLs may contain commas (notably data: URLs). Read the URL token first,
+    // then consume its optional descriptor through the next separator.
+    const candidates: string[] = [];
+    let remaining = value.trim();
+    while (remaining) {
+      const match = /^[,\s]*([^\s]+)/.exec(remaining);
+      if (!match?.[1]) break;
+      const token = match[1];
+      remaining = remaining.slice(match[0].length);
+      const trailingComma = token.endsWith(",");
+      const url = token.replace(/,+$/, "");
+      const comma = remaining.indexOf(",");
+      const descriptor = trailingComma ? "" : (comma === -1 ? remaining : remaining.slice(0, comma)).trim();
+      if (!trailingComma) remaining = comma === -1 ? "" : remaining.slice(comma + 1);
+      const resolved = await resource(url, path);
+      if (resolved) candidates.push(resolved + (descriptor ? " " + descriptor : ""));
+    }
+    return candidates.join(", ");
+  }
+
+  for (const node of document.querySelectorAll("base, meta[http-equiv], script[data-hs-chart-runtime]")) {
+    if (node.localName !== "meta" || /^(content-security-policy|refresh)$/i.test(node.getAttribute("http-equiv") ?? "")) {
+      node.remove();
+    }
+  }
+
+  for (const frame of document.querySelectorAll("iframe[srcdoc][src]")) frame.removeAttribute("src");
+
+  const assets = [
+    ["script[src], img[src], input[type=image][src], audio[src], video[src], source[src], track[src]", "src"],
+    ["video[poster]", "poster"],
+    ["link[rel~=stylesheet][href]", "href"],
+    ["image[href], use[href]", "href"],
+    ["image[xlink\\:href], use[xlink\\:href]", "xlink:href"],
+    ["img[srcset], source[srcset]", "srcset"],
+    ["iframe[src]:not([srcdoc]), frame[src], link[rel~=preconnect], link[rel~=prefetch], link[rel~=dns-prefetch]", "disabled"]
+  ] as const;
+  const found = new Set<string>();
+  for (const [selector, attribute] of assets) {
+    for (const node of document.querySelectorAll(selector)) {
+      if (attribute === "disabled") {
+        const reference = node.getAttribute("src") ?? node.getAttribute("href");
+        if (reference) issue(reference);
+        node.remove();
+        continue;
+      }
+      const reference = node.getAttribute(attribute);
+      if (!reference) continue;
+      const script = node.localName === "script";
+      const isStylesheet = node.localName === "link";
+      if (isStylesheet) {
+        const css = await stylesheet(reference, path, []);
+        if (css !== null) {
+          const inline = document.createElement("style");
+          const media = node.getAttribute("media");
+          if (media) inline.setAttribute("media", media);
+          inline.textContent = css.replace(/<\/style/gi, "<\\/style");
+          node.replaceWith(inline);
+        } else node.remove();
+        continue;
+      }
+      if (script) {
+        const vendor = vendorFile(reference);
+        if (vendor) found.add(vendor);
+      }
+      const next = attribute === "srcset" ? await rewriteSrcset(reference) :
+        await resource(reference, path, script ? "script" : undefined);
+      if (!next) {
+        if (script) node.remove();
+        else node.removeAttribute(attribute);
+        continue;
+      }
+      node.setAttribute(attribute, next);
+      node.removeAttribute("integrity");
+      node.removeAttribute("crossorigin");
+    }
+  }
+
+  for (const style of document.querySelectorAll("style")) {
+    style.textContent = await rewriteCss(style.textContent ?? "", path);
+  }
+  for (const node of document.querySelectorAll("[style]")) {
+    const style = node.getAttribute("style") ?? "";
+    if (/url\(/i.test(style)) node.setAttribute("style", await rewriteValue(style, path));
+  }
+
+  const head = document.head;
+  const meta = document.createElement("meta");
+  meta.setAttribute("http-equiv", "Content-Security-Policy");
+  meta.setAttribute("content", csp);
+  head.prepend(meta);
+  let insertionPoint: Element = meta;
+  async function prependScript(name: string): Promise<void> {
+    const bytes = await files.vendor(name);
+    if (!bytes) throw new Error("Missing packaged resource: " + name);
+    const script = document.createElement("script");
+    script.setAttribute("src", encode(bytes, "text/javascript"));
+    insertionPoint.after(script);
+    insertionPoint = script;
+  }
+
+  if (editor) await prependScript("editor.js");
+  const hasWordCloud = found.has("echarts-wordcloud.min.js");
+  if (!found.has("echarts.min.js") && (hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))) {
+    await prependScript("echarts.min.js");
+  }
+
+  function restoreAuthorUrls(value: unknown): unknown {
+    if (typeof value === "string" && value.includes(";sierra=")) {
+      let restored = value;
+      for (const [rendered, original] of authorUrls) restored = restored.replaceAll(rendered, () => original);
+      return restored;
+    }
+    if (Array.isArray(value)) return value.map(restoreAuthorUrls);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, restoreAuthorUrls(child)]));
+    }
+    return value;
+  }
+
+  if (!editor && document.querySelector("[data-hs-chart]")) {
+    const bytes = await files.vendor("chart-preview.js");
+    if (!bytes) throw new Error("Missing packaged resource: chart-preview.js");
+    const script = document.createElement("script");
+    script.setAttribute("src", encode(bytes, "text/javascript"));
+    document.body.appendChild(script);
+  }
+
+  const rendered = "<!doctype html>\n" + document.documentElement.outerHTML;
+  return {
+    html: editor ? rendered : injectChartOverrideBootstrap(rendered),
+    nestedSrcdoc,
+    issues: [...issues],
+    restoreAuthorUrls
+  };
+}
