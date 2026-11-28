@@ -177,6 +177,16 @@ export function translator(language: Language): Translate {
 
 export const chinese = translator("zh");
 
+export function languageOptions(t: Translate): Array<[LanguagePreference, string]> {
+  return [["system", t("跟随 Obsidian")], ["zh", "简体中文"], ["en", "English"]];
+}
+
+export interface InterfaceLanguage {
+  readonly translate: Translate;
+  readonly languagePreference: LanguagePreference;
+  changeLanguage(preference: LanguagePreference): Promise<void>;
+}
+
 const runtimePatterns: Array<[RegExp, Message]> = [
   [/^(\d+) 个对象已开启自由移动$/, "{0} 个对象已开启自由移动"],
   [/^(\d+) 个对象已恢复原文档布局$/, "{0} 个对象已恢复原文档布局"],

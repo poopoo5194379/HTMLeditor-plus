@@ -1,4 +1,4 @@
-import { translateRuntimeNotice, type Message, type Translate } from "./i18n";
+import { languageOptions, translateRuntimeNotice, type InterfaceLanguage, type LanguagePreference, type Message, type Translate } from "./i18n";
 import { EditableFileView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
 import { CommandPayloadSchema } from "./core/domain/commands/schema";
 import type {
@@ -55,12 +55,17 @@ export class HtmlEditorView extends EditableFileView {
   private saveButton!: HTMLButtonElement;
   private reloadButton!: HTMLButtonElement;
   private copyButton!: HTMLButtonElement;
+  private languageControl!: HTMLSelectElement;
+  private languageLabel!: HTMLElement;
+  private currentMessage = () => "";
+  private readonly t: Translate;
 
   constructor(
     leaf: WorkspaceLeaf, private readonly resources: FileResources,
-    private readonly drafts: WeakMap<TFile, DocumentSession>, private readonly t: Translate
+    private readonly drafts: WeakMap<TFile, DocumentSession>, private readonly language: InterfaceLanguage
   ) {
     super(leaf);
+    this.t = language.translate;
   }
 
   getViewType(): string { return VIEW_TYPE; }
@@ -88,6 +93,20 @@ export class HtmlEditorView extends EditableFileView {
     this.reloadButton = this.button(toolbar, "读取磁盘版本", () => this.reload());
     this.copyButton = this.button(toolbar, "另存编辑副本", () => this.saveCopy());
     this.status = toolbar.createSpan({ cls: "ss-html-status", attr: { role: "status" } });
+    const languageField = toolbar.createEl("label", { cls: "ss-html-language" });
+    this.languageLabel = languageField.createSpan();
+    this.languageControl = languageField.createEl("select", { cls: "dropdown" });
+    this.refreshLanguageControl();
+    this.languageControl.addEventListener("change", async () => {
+      const next = this.languageControl.value as LanguagePreference;
+      this.languageControl.disabled = true;
+      try {
+        await this.language.changeLanguage(next);
+      } finally {
+        this.languageControl.value = this.language.languagePreference;
+        this.languageControl.disabled = false;
+      }
+    });
 
     const layout = this.contentEl.createDiv({ cls: "ss-html-layout" });
     this.stage = layout.createDiv({ cls: "ss-html-canvas" });
@@ -113,7 +132,7 @@ export class HtmlEditorView extends EditableFileView {
   async onLoadFile(file: TFile): Promise<void> {
     this.mount();
     this.activeFile = file;
-    this.setMessage("");
+    this.setMessage(() => "");
     try {
       const draft = this.drafts.get(file);
       const current = await this.app.vault.read(file);
@@ -122,7 +141,7 @@ export class HtmlEditorView extends EditableFileView {
       if (draft) this.drafts.delete(file);
       this.changedOnDisk = Boolean(draft && draft.source !== current);
       this.reading = !draft;
-      if (draft) this.setMessage(this.t("已恢复此标签页里未保存的更改。"));
+      if (draft) this.setMessage(() => this.t("已恢复此标签页里未保存的更改。"));
       await this.render();
     } catch (error) {
       this.report("读取 HTML 失败", error);
@@ -168,8 +187,22 @@ export class HtmlEditorView extends EditableFileView {
   refreshLanguage(): void {
     if (!this.mounted) return;
     this.updateToolbar();
+    this.refreshLanguageControl();
     this.inspectorPanel.refreshLanguage();
+    this.renderMessage();
     if (this.frame) this.frame.title = this.t("HTML 画布");
+    if (this.canvas?.issues.length) {
+      this.details.querySelector("summary")?.setText(this.t("有资源未载入（{0}）", this.canvas.issues.length));
+    }
+  }
+
+  private refreshLanguageControl(): void {
+    this.languageLabel.setText(this.t("界面语言"));
+    this.languageControl.empty();
+    for (const [value, text] of languageOptions(this.t)) {
+      this.languageControl.createEl("option", { text, value });
+    }
+    this.languageControl.value = this.language.languagePreference;
   }
 
   private updateToolbar(): void {
@@ -197,13 +230,19 @@ export class HtmlEditorView extends EditableFileView {
     this.inspector.hidden = this.reading;
   }
 
-  private setMessage(message: string): void {
-    this.message.setText(message);
-    this.message.hidden = !message;
+  private setMessage(message: () => string): void {
+    this.currentMessage = message;
+    this.renderMessage();
+  }
+
+  private renderMessage(): void {
+    const text = this.currentMessage();
+    this.message.setText(text);
+    this.message.hidden = !text;
   }
 
   private report(prefix: Message, error: unknown): void {
-    this.setMessage(this.t(prefix) + ": " + (error instanceof Error ? error.message : String(error)));
+    this.setMessage(() => this.t(prefix) + ": " + (error instanceof Error ? error.message : String(error)));
   }
 
   private async checkDisk(): Promise<void> {
@@ -231,7 +270,7 @@ export class HtmlEditorView extends EditableFileView {
       if (file !== this.activeFile || this.session?.dirty) return;
       this.session = new DocumentSession(html);
       this.changedOnDisk = false;
-      this.setMessage("");
+      this.setMessage(() => "");
       await this.render();
     } catch (error) { this.report("读取磁盘版本失败", error); }
   }
@@ -282,9 +321,9 @@ export class HtmlEditorView extends EditableFileView {
         });
         session.markSaved(snapshot.html, snapshot.working);
         this.changedOnDisk = false;
-        const confirmation = this.t("保存成功 · {0}", file.name);
+        const confirmation = () => this.t("保存成功 · {0}", file.name);
         this.setMessage(confirmation);
-        new Notice(confirmation);
+        new Notice(confirmation());
       } else {
         const folder = file.parent?.path;
         const prefix = folder && folder !== "/" ? folder + "/" : "";
@@ -294,14 +333,14 @@ export class HtmlEditorView extends EditableFileView {
           suffix = " " + index;
         }
         const saved = await vault.create(prefix + name + suffix + "." + file.extension, snapshot.html);
-        const confirmation = this.t("编辑副本已保存 · {0}", saved.name);
+        const confirmation = () => this.t("编辑副本已保存 · {0}", saved.name);
         this.setMessage(confirmation);
-        new Notice(confirmation);
+        new Notice(confirmation());
       }
     } catch (error) {
       if (error instanceof FileChanged) {
         this.changedOnDisk = true;
-        this.setMessage(this.t("磁盘文件已被修改。可以把当前更改另存为副本。"));
+        this.setMessage(() => this.t("磁盘文件已被修改。可以把当前更改另存为副本。"));
       } else {
         this.report("保存失败", error);
       }
@@ -368,8 +407,8 @@ export class HtmlEditorView extends EditableFileView {
       }
       if (editing || prepared.nestedSrcdoc) this.timeout = window.setTimeout(() => {
         if (version !== this.renderId) return;
-        if (this.waitingForSource) this.setMessage(this.t("内嵌演示画布未能加载。"));
-        else if (editing && !this.ready) this.setMessage(this.t("编辑画布未就绪，可以返回预览后重试。"));
+        if (this.waitingForSource) this.setMessage(() => this.t("内嵌演示画布未能加载。"));
+        else if (editing && !this.ready) this.setMessage(() => this.t("编辑画布未就绪，可以返回预览后重试。"));
       }, 8000);
     } catch (error) {
       if (version === this.renderId) {
@@ -477,7 +516,7 @@ export class HtmlEditorView extends EditableFileView {
         const command = editHtmlTable(session.working, tableId, rows, changes, this.t);
         session.apply(command);
         this.updateToolbar();
-        this.setMessage(this.t("表格数据已应用"));
+        this.setMessage(() => this.t("表格数据已应用"));
         if (command.html.length > 0) await this.render(this.inspectorPanel.nodeId);
         else this.send({ action: "apply-command", payload: command });
         return true;

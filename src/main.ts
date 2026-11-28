@@ -4,7 +4,7 @@ import runtimeAssets from "html-editor-plus-runtime";
 import { HtmlEditorView, VIEW_TYPE } from "./editor-view";
 import type { DocumentSession } from "./document-session";
 import type { FileResources } from "./canvas-document";
-import { resolveLanguage, translator, type LanguagePreference, type Translate } from "./i18n";
+import { languageOptions, resolveLanguage, translator, type LanguagePreference, type Translate } from "./i18n";
 
 const extensions = new Set(["html", "htm"]);
 const commands = ["import-html", "open-html"] as const;
@@ -38,7 +38,7 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     const stored = (await this.loadData())?.language;
     this.preference = stored === "zh" || stored === "en" ? stored : "system";
     this.setTranslator();
-    this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this.translate));
+    this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this));
     const conflicts: string[] = [];
     for (const extension of extensions) {
       try {
@@ -175,7 +175,7 @@ class LanguageSettings extends PluginSettingTab {
     this.containerEl.empty();
     const t = this.editor.translate;
     new Setting(this.containerEl).setName(t("界面语言")).setDesc(t("选择插件显示语言。")).addDropdown((dropdown) => {
-      dropdown.addOption("system", t("跟随 Obsidian")).addOption("zh", "简体中文").addOption("en", "English");
+      for (const [value, label] of languageOptions(t)) dropdown.addOption(value, label);
       dropdown.setValue(this.editor.languagePreference);
       dropdown.onChange(async (value) => {
         await this.editor.changeLanguage(value as LanguagePreference);

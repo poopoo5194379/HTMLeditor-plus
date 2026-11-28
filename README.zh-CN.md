@@ -6,7 +6,7 @@
 
 ## 安装
 
-1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 **HTMLeditor-plus-0.3.0.zip**。
+1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 **HTMLeditor-plus-0.3.1.zip**。
 2. 解压，将完整的 `sierrastudio-html-editor` 文件夹放入库里的 `.obsidian/plugins/`。
 3. 在「设置 → 第三方插件」启用 **HTMLeditor+**。
 
@@ -18,7 +18,7 @@
 - 点击「进入编辑」，在画布选择元素。右侧属性栏可编辑内容、布局、文字和外观。选中文档中的表格后，可以逐格修改或粘贴制表符分隔的数据。
 - 受支持的图表可以改标题、颜色、图例和数据。常用数据点用网格编辑，复杂数据用 JSON。
 - 点击「保存」或按 `Ctrl/Cmd+S`。如果磁盘文件已有改动，可以选择「另存编辑副本」，保留两份版本。
-- 在「设置 → HTMLeditor+ → 界面语言」选择「跟随 Obsidian」「简体中文」或「English」。
+- 在编辑器顶部工具栏或「设置 → HTMLeditor+」切换界面语言，可选「跟随 Obsidian」「简体中文」或「English」。
 
 若 HTML 扩展名已经被另一个插件接管，可用文件右键菜单的「在 HTMLeditor+ 中打开」。需要让 HTMLeditor+ 默认打开时，停用冲突的查看器并重载 Obsidian。
 
@@ -42,4 +42,4 @@ npm run package
 
 标准发布文件与安装 ZIP 输出到 `dist/`。设置环境变量 `SIERRA_OBSIDIAN_EXE` 指向本机的 Obsidian 程序，再运行 `npm run test:obsidian`，即可在独立临时库里执行桌面集成测试。
 
-HTMLeditor+ 复用了 MIT 许可下的部分 SierraStudio 编辑运行时。参见 [许可证](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICE.md)。
+插件由 [poopoo5194379](https://github.com/poopoo5194379) 维护。HTMLeditor+ 复用了 MIT 许可下的部分 SierraStudio 编辑运行时。参见 [许可证](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICE.md)。

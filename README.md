@@ -6,7 +6,7 @@ Open, preview, and visually edit HTML files, tables, and supported charts inside
 
 ## Install
 
-1. Download **HTMLeditor-plus-0.3.0.zip** from [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest).
+1. Download **HTMLeditor-plus-0.3.1.zip** from [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest).
 2. Extract the entire `sierrastudio-html-editor` folder into your vault’s `.obsidian/plugins/` directory.
 3. Enable **HTMLeditor+** under **Settings → Community plugins**.
 
@@ -18,7 +18,7 @@ The three individual release files, `main.js`, `manifest.json`, and `styles.css`
 - Click **Edit** and select an element. The right-hand Properties panel includes content, layout, typography, and appearance. Select a table to edit its cells in a grid or paste tab-separated data.
 - On supported charts, edit the title, color, legend, and data. Use the grid for common data points and JSON for complex configurations.
 - Click **Save** or press `Ctrl/Cmd+S`. If the file changed on disk, **Save edited copy** preserves both versions.
-- Set **Interface language** under **Settings → HTMLeditor+** to **Follow Obsidian**, **简体中文**, or **English**.
+- Switch **Interface language** in the editor toolbar or under **Settings → HTMLeditor+**. The available options are **Follow Obsidian**, **简体中文**, and **English**.
 
 If another plugin owns the HTML extension, use **Open in HTMLeditor+** from the file menu. To make HTMLeditor+ the default, disable the competing viewer and reload Obsidian.
 
@@ -42,4 +42,4 @@ npm run package
 
 The release files and installable ZIP are written to `dist/`. Set `SIERRA_OBSIDIAN_EXE` to a local Obsidian executable and run `npm run test:obsidian` for desktop integration tests. Tests use an isolated temporary vault.
 
-HTMLeditor+ includes parts of the MIT-licensed SierraStudio editor runtime. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICE.md).
+Maintained by [poopoo5194379](https://github.com/poopoo5194379). HTMLeditor+ includes parts of the MIT-licensed SierraStudio editor runtime. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICE.md).

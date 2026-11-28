@@ -18,6 +18,13 @@
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
+.ss-html-language {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+}
 .ss-html-layout {
   display: flex;
   flex: 1;
