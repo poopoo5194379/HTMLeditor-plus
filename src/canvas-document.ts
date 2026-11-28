@@ -1,3 +1,5 @@
+import { insertBeforeLastClosingTag } from "./core/domain/document/html-injection";
+import { sourceStylesheet } from "./core/shared/document-stylesheet";
 import { Buffer } from "node:buffer";
 import { parseHTML } from "linkedom";
 import postcss, { type ChildNode } from "postcss";
@@ -273,10 +275,9 @@ export async function prepareCanvasDocument(
       if (isStylesheet) {
         const css = await stylesheet(reference, path, []);
         if (css !== null) {
-          const inline = document.createElement("style");
+          const inline = sourceStylesheet(document, css);
           const media = node.getAttribute("media");
           if (media) inline.setAttribute("media", media);
-          inline.textContent = css.replace(/<\/style/gi, "<\\/style");
           node.replaceWith(inline);
         } else node.remove();
         continue;
@@ -311,21 +312,21 @@ export async function prepareCanvasDocument(
   meta.setAttribute("http-equiv", "Content-Security-Policy");
   meta.setAttribute("content", csp);
   head.prepend(meta);
-  let insertionPoint: Element = meta;
-  async function prependScript(name: string): Promise<void> {
+  // Package fixed, offline script references in the source text before the
+  // document is loaded. The Obsidian view never inserts executable DOM nodes.
+  async function packagedScript(name: string): Promise<string> {
     const bytes = await files.vendor(name);
     if (!bytes) throw new Error("Missing packaged resource: " + name);
-    const script = document.createElement("script");
-    script.setAttribute("src", encode(bytes, "text/javascript"));
-    insertionPoint.after(script);
-    insertionPoint = script;
+    return '<script src="' + encode(bytes, "text/javascript") + '"></script>';
   }
 
-  if (editor) await prependScript("editor.js");
+  const startScripts: string[] = [];
+  const builtInCharts = Boolean(document.querySelector("[data-hs-chart]"));
   const hasWordCloud = found.has("echarts-wordcloud.min.js");
-  if (!found.has("echarts.min.js") && (hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))) {
-    await prependScript("echarts.min.js");
+  if (!found.has("echarts.min.js") && (editor || builtInCharts || hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))) {
+    startScripts.push(await packagedScript("echarts.min.js"));
   }
+  if (editor) startScripts.push(await packagedScript("editor.js"));
 
   function restoreAuthorUrls(value: unknown): unknown {
     if (typeof value === "string" && value.includes(";sierra=")) {
@@ -340,15 +341,9 @@ export async function prepareCanvasDocument(
     return value;
   }
 
-  if (!editor && document.querySelector("[data-hs-chart]")) {
-    const bytes = await files.vendor("chart-preview.js");
-    if (!bytes) throw new Error("Missing packaged resource: chart-preview.js");
-    const script = document.createElement("script");
-    script.setAttribute("src", encode(bytes, "text/javascript"));
-    document.body.appendChild(script);
-  }
-
-  const rendered = "<!doctype html>\n" + document.documentElement.outerHTML;
+  const preview = !editor && builtInCharts ? await packagedScript("chart-preview.js") : "";
+  const source = document.documentElement.outerHTML.replace(meta.outerHTML, () => meta.outerHTML + startScripts.join(""));
+  const rendered = "<!doctype html>\n" + insertBeforeLastClosingTag(source, "body", preview);
   return {
     html: editor ? rendered : injectChartOverrideBootstrap(rendered),
     nestedSrcdoc,

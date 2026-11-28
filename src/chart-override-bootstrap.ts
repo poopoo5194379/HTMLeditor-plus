@@ -3,10 +3,11 @@ import { insertBeforeLastClosingTag } from "./core/domain/document/html-injectio
 
 const CHART_OVERRIDE_RUNTIME = String.raw`
 (function () {
-  var manifestElement = document.querySelector("script[data-hs-chart-manifest]");
-  if (!manifestElement) return;
+  var stored = document.querySelector("meta[data-hs-chart-manifest]");
+  var legacy = document.querySelector("script[data-hs-chart-manifest]");
+  if (!stored && !legacy) return;
   var manifest;
-  try { manifest = JSON.parse(manifestElement.textContent || "{}"); }
+  try { manifest = JSON.parse(stored ? stored.getAttribute("content") || "{}" : legacy.textContent || "{}"); }
   catch (_) { return; }
   var asObject = function (value) {
     return value && typeof value === "object" ? value : {};

@@ -1,32 +1,42 @@
 {
   "name": "sierrastudio-html-editor",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "test": "node --test tests/plugin.test.mjs",
     "test:obsidian": "npm run build && node --test tests/obsidian.test.mjs",
-    "package": "npm run build && node scripts/package-release.mjs"
+    "package": "npm run build && node scripts/package-release.mjs",
+    "lint:review": "eslint src"
   },
   "dependencies": {
     "chart.js": "4.4.1",
     "d3": "7.9.0",
-    "echarts": "5.6.0",
+    "echarts": "6.1.0",
     "echarts-wordcloud": "2.1.0",
     "linkedom": "0.18.12",
     "parse5": "7.3.0",
     "plotly.js-dist-min": "3.7.0",
-    "postcss": "8.5.6",
+    "postcss": "8.5.34",
     "postcss-value-parser": "4.2.0",
-    "zod": "4.0.14"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.0",
+    "eslint": "9.39.2",
+    "eslint-plugin-no-unsanitized": "4.1.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
     "fflate": "0.8.2",
     "obsidian": "1.13.0",
     "playwright": "^1.54.1",
-    "typescript": "~5.8.3"
+    "typescript": "~5.8.3",
+    "typescript-eslint": "8.51.0"
+  },
+  "overrides": {
+    "echarts-wordcloud": {
+      "echarts": "$echarts"
+    }
   }
 }

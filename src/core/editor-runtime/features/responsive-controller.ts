@@ -1,3 +1,4 @@
+import { getManagedCanvasCss, setManagedCanvasCss } from "../canvas-css";
 import type { CommandPayload } from "../../domain/commands/schema";
 import type {
   BreakpointDefinition,
@@ -45,9 +46,7 @@ export class ResponsiveController {
         nodeId: element.getAttribute("data-hs-id") ?? "",
         beforeClass: element.getAttribute("class"),
         beforeManifest: element.getAttribute(MANIFEST_ATTRIBUTE),
-        beforeCss: document.querySelector<HTMLStyleElement>(
-          `style[data-hs-managed-style="${STYLE_ID}"]`
-        )?.textContent ?? null
+        beforeCss: getManagedCanvasCss(document, STYLE_ID)
       });
     }
     this.mutate(element, breakpoint, declarations);
@@ -78,9 +77,7 @@ export class ResponsiveController {
       nodeId: element.getAttribute("data-hs-id") ?? "",
       beforeClass: element.getAttribute("class"),
       beforeManifest: element.getAttribute(MANIFEST_ATTRIBUTE),
-      beforeCss: document.querySelector<HTMLStyleElement>(
-        `style[data-hs-managed-style="${STYLE_ID}"]`
-      )?.textContent ?? null
+      beforeCss: getManagedCanvasCss(document, STYLE_ID)
     };
     this.mutate(element, breakpoint, declarations);
     this.commitPatch(element, before);
@@ -107,16 +104,10 @@ export class ResponsiveController {
     const classNames = new Set(element.classList);
     classNames.add(manifest.className);
     const afterClass = [...classNames].join(" ");
-    const style = document.querySelector<HTMLStyleElement>(
-      `style[data-hs-managed-style="${STYLE_ID}"]`
-    );
     element.setAttribute("class", afterClass);
     element.setAttribute(MANIFEST_ATTRIBUTE, afterManifest);
     const afterCss = this.rebuildCss();
-    const targetStyle = style ?? document.createElement("style");
-    targetStyle.dataset.hsManagedStyle = STYLE_ID;
-    targetStyle.textContent = afterCss;
-    if (!style) (document.head ?? document.documentElement).append(targetStyle);
+    setManagedCanvasCss(document, STYLE_ID, afterCss);
 
   }
 
@@ -148,9 +139,7 @@ export class ResponsiveController {
       managedStyles: [{
         styleId: STYLE_ID,
         before: before.beforeCss,
-        after: document.querySelector<HTMLStyleElement>(
-          `style[data-hs-managed-style="${STYLE_ID}"]`
-        )?.textContent ?? null
+        after: getManagedCanvasCss(document, STYLE_ID)
       }]
     });
   }

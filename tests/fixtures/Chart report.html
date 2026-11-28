@@ -5,6 +5,7 @@
   <title>SierraStudio 图表验证</title>
   <link rel="stylesheet" href="assets/report.css">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2/dist/echarts-wordcloud.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
   <script src="https://cdn.plot.ly/plotly-3.7.0.min.js"></script>
   <script src="assets/report.js" defer></script>
@@ -16,6 +17,7 @@
     <img id="sample" src="assets/cover%20sample.svg" alt="资源测试">
     <div id="echart"></div>
     <div class="chartjs"><canvas id="chartjs"></canvas></div>
+    <div id="cloud" style="width:320px;height:180px"></div>
     <div id="plotly"></div>
     <div id="built-in" style="width: min(100%, 680px); height: 220px;" data-hs-chart="echarts-bar" data-hs-chart-data='{"type":"bar","xAxis":["甲","乙"],"series":[{"name":"访问","data":[12,18]}],"color":"#135681","title":"SierraStudio 内置图表","legendVisible":true}'></div>
     <table id="data-table">

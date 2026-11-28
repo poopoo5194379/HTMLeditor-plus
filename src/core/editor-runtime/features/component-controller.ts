@@ -1,3 +1,4 @@
+import { replaceEditableContent } from "../../shared/markup-fragment";
 import type {
   CommandPayload,
   StyleDeclaration
@@ -333,7 +334,7 @@ export class ComponentController {
         ? target.textContent ?? ""
         : target.innerHTML;
       if (payload.type === "text.set") target.textContent = payload.after;
-      else target.innerHTML = payload.after;
+      else replaceEditableContent(target, payload.after);
       changes.push({
         nodeId: persistentId(target),
         before,

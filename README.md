@@ -6,7 +6,9 @@ Open, preview, and visually edit HTML files, tables, and supported charts inside
 
 ## Install
 
-1. Download **HTMLeditor-plus-0.3.1.zip** from [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest).
+Requires Obsidian Desktop 1.8.7 or later.
+
+1. Download `HTMLeditor-plus-<version>.zip` from [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest).
 2. Extract the entire `sierrastudio-html-editor` folder into your vault’s `.obsidian/plugins/` directory.
 3. Enable **HTMLeditor+** under **Settings → Community plugins**.
 
@@ -36,6 +38,7 @@ Requires Node.js 22 or later.
 
 ```sh
 npm ci
+npm run lint:review
 npm test
 npm run package
 ```

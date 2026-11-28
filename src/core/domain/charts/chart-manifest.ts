@@ -16,11 +16,9 @@ function parseManifest(value: string | null | undefined): ChartOverrideManifest 
 }
 
 export function readChartManifest(document: Document): ChartOverrideManifest {
-  return parseManifest(
-    document.querySelector<HTMLScriptElement>(
-      `script[${CHART_MANIFEST_ATTRIBUTE}]`
-    )?.textContent
-  );
+  const stored = document.querySelector(`meta[${CHART_MANIFEST_ATTRIBUTE}]`)?.getAttribute("content");
+  const legacy = document.querySelector(`script[${CHART_MANIFEST_ATTRIBUTE}]`)?.textContent;
+  return parseManifest(stored ?? legacy);
 }
 
 export function writeChartManifest(
@@ -30,14 +28,12 @@ export function writeChartManifest(
 ): void {
   const manifest = readChartManifest(document);
   manifest[chartKey] = patch;
-  let element = document.querySelector<HTMLScriptElement>(
-    `script[${CHART_MANIFEST_ATTRIBUTE}]`
-  );
+  document.querySelector(`script[${CHART_MANIFEST_ATTRIBUTE}]`)?.remove();
+  let element = document.querySelector(`meta[${CHART_MANIFEST_ATTRIBUTE}]`);
   if (!element) {
-    element = document.createElement("script");
-    element.type = "application/json";
+    element = document.createElement("meta");
     element.setAttribute(CHART_MANIFEST_ATTRIBUTE, "");
-    (document.body ?? document.documentElement).appendChild(element);
+    (document.head ?? document.documentElement).append(element);
   }
-  element.textContent = JSON.stringify(manifest).replaceAll("<", "\\u003c");
+  element.setAttribute("content", JSON.stringify(manifest));
 }

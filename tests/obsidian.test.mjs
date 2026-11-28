@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { chromium } from "playwright";
+import { parseHTML } from "linkedom";
 
 const executable = process.env.SIERRA_OBSIDIAN_EXE;
 const pluginId = "sierrastudio-html-editor";
@@ -105,6 +106,9 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   assert.equal(await heading.evaluate((element) => getComputedStyle(element).color), "rgb(24, 83, 113)");
   assert.equal(await frame.locator("#sample").evaluate((image) => image.naturalWidth), 24);
   await until(() => frame.locator("#echart").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().series.length), "ECharts");
+  await frame.locator("#cloud canvas").first().waitFor();
+  assert.equal(await frame.locator("#cloud").evaluate((node) =>
+    window.echarts.getInstanceByDom(node).getOption().series[0].type), "wordCloud");
   assert.equal(await frame.locator("#chartjs").evaluate((node) => window.Chart.getChart(node).data.datasets[0].data[1]), 9);
   await frame.locator("#plotly svg.main-svg").first().waitFor();
   await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().series[0].data[1]?.value === 18), "SierraStudio chart preview");
@@ -186,7 +190,8 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   }, "save chart");
   assert.match(saved, /src="assets\/report\.js"/);
   assert.doesNotMatch(saved, /sierra=|data:text\/javascript;base64/);
-  const manifest = JSON.parse(saved.match(/<script[^>]+data-hs-chart-manifest[^>]*>([^<]+)<\/script>/)[1]);
+  const manifestNode = parseHTML(saved).document.querySelector("meta[data-hs-chart-manifest]");
+  const manifest = JSON.parse(manifestNode.getAttribute("content"));
   assert.deepEqual(Object.entries(manifest).find(([key]) => key.startsWith("chartjs:"))?.[1].data.series[0].data, [5, 12, 7]);
   await page.evaluate(() => window.app.workspace.getLeavesOfType("sierrastudio-html")[0]?.detach());
   await file.first().click();

@@ -1,6 +1,6 @@
 import type { CommandPayload, StyleDeclaration } from "../domain/commands/schema";
-import * as bundledECharts from "echarts";
-import "echarts-wordcloud";
+import { replaceEditableContent } from "../shared/markup-fragment";
+import { setManagedCanvasCss } from "./canvas-css";
 import {
   canEditPlainText,
   canEditRichText,
@@ -477,8 +477,6 @@ class EditorRuntime {
   } | null = null;
 
   start(): void {
-    const runtimeWindow = window as typeof window & { echarts?: unknown };
-    if (!runtimeWindow.echarts) runtimeWindow.echarts = bundledECharts;
     materializeOpenAuthoringShadowRoots(document);
     this.installEditorEnvironment();
     this.dynamicNodes.start();
@@ -523,9 +521,7 @@ class EditorRuntime {
   }
 
   private installEditorEnvironment(): void {
-    const style = document.createElement("style");
-    style.dataset.hsRuntimeStyle = "true";
-    style.textContent = `
+    const canvasCss = `
       html {
         scroll-behavior: auto !important;
         scroll-snap-type: none !important;
@@ -549,6 +545,10 @@ class EditorRuntime {
         -webkit-user-drag: none;
         user-select: none;
       }
+      [data-hs-overlay] [hidden] { display: none !important; }
+      .hs-svg-chart-fit { max-width: 100% !important; }
+      .hs-image-load-failed { border: 2px solid #e74c3c !important; background: #fff0f0 !important; padding: 8px; }
+      .hs-flow-dragged { pointer-events: none !important; opacity: 0.45 !important; }
       /* GrapesJS-style hover outline */
       .hs-hover-outline {
         outline: 1px dashed rgba(79,124,255,0.55) !important;
@@ -564,7 +564,7 @@ class EditorRuntime {
         animation: hs-locate-pulse .75s ease-in-out 2 !important;
       }
     `;
-    (document.head ?? document.documentElement).appendChild(style);
+    setManagedCanvasCss(document, "editor-controls", canvasCss);
   }
 
   private selectionElements(): HTMLElement[] {
@@ -849,7 +849,7 @@ class EditorRuntime {
         }
         case "text.patchStyle": {
           const element = this.findNodeById(payload.nodeId);
-          if (element) element.innerHTML = payload.after;
+          if (element) replaceEditableContent(element, payload.after);
           // The patched element may have been a dynamic node whose data
           // lives on the anchor. The inverse stored in the database is
           // already converted; for a pure persistent node, this is enough.
@@ -887,7 +887,7 @@ class EditorRuntime {
           for (const [name, value] of Object.entries(payload.node.attributes)) {
             newNode.setAttribute(name, value);
           }
-          newNode.innerHTML = payload.node.text;
+          replaceEditableContent(newNode, payload.node.text);
           const ref = parent.children.item(payload.index);
           if (ref) parent.insertBefore(newNode, ref);
           else parent.appendChild(newNode);
@@ -933,20 +933,7 @@ class EditorRuntime {
             }
           }
           for (const change of payload.managedStyles) {
-            const selector =
-              `style[data-hs-managed-style="${CSS.escape(change.styleId)}"]`;
-            const existing =
-              document.querySelector<HTMLStyleElement>(selector);
-            if (change.after === null) {
-              existing?.remove();
-              continue;
-            }
-            const style = existing ?? document.createElement("style");
-            style.dataset.hsManagedStyle = change.styleId;
-            style.textContent = change.after;
-            if (!existing) {
-              (document.head ?? document.documentElement).appendChild(style);
-            }
+            setManagedCanvasCss(document, change.styleId, change.after);
           }
           if (dynamicManifestChanged || chartBlockChanged) {
             window.location.reload();
@@ -960,7 +947,7 @@ class EditorRuntime {
           }
           for (const change of payload.html) {
             const element = this.findNodeById(change.nodeId);
-            if (element) element.innerHTML = change.after;
+            if (element) replaceEditableContent(element, change.after);
           }
           for (const change of payload.styles) {
             const element = this.findNodeById(change.nodeId);
@@ -1979,7 +1966,7 @@ class EditorRuntime {
     const afterData = JSON.stringify(config);
     element.setAttribute("data-hs-chart", afterChart);
     element.setAttribute("data-hs-chart-data", afterData);
-    element.innerHTML = "";
+    element.replaceChildren();
     (element as HTMLElement & { _hsChartReady?: boolean })._hsChartReady = false;
     this.commit({
       type: "document.patch",
@@ -3120,12 +3107,12 @@ class EditorRuntime {
     img.dataset.hsId = `node_${crypto.randomUUID()}`;
     parent.appendChild(img);
     img.addEventListener("load", () => {
-      img.style.width = "";
-      img.style.minWidth = "";
-      img.style.minHeight = "";
-      img.style.border = "";
-      img.style.background = "";
-      img.style.objectFit = "";
+      img.style.removeProperty("width");
+      img.style.removeProperty("min-width");
+      img.style.removeProperty("min-height");
+      img.style.removeProperty("border");
+      img.style.removeProperty("background");
+      img.style.removeProperty("object-fit");
     }, { once: true });
     const nodeId = idOf(img);
     const parentId = idOf(parent);
@@ -3297,7 +3284,7 @@ class EditorRuntime {
         for (const [name, value] of Object.entries(snapshot.attributes)) {
           element.setAttribute(name, value);
         }
-        element.innerHTML = snapshot.text;
+        replaceEditableContent(element, snapshot.text);
         parent.appendChild(element);
         this.commit({
           type: "node.insert",
@@ -3479,7 +3466,7 @@ class EditorRuntime {
       if (idOf(inst) === nodeId) continue;
       // For patchStyle: replace innerHTML; for text.set: replace textContent
       if (source?.isContentEditable || inst.innerHTML !== source?.innerHTML) {
-        inst.innerHTML = source?.innerHTML ?? "";
+        replaceEditableContent(inst, source?.innerHTML ?? "");
       } else {
         inst.textContent = source?.textContent ?? "";
       }
@@ -3506,13 +3493,13 @@ class EditorRuntime {
   ): void {
     try {
       const BLOCKS: Record<string, () => HTMLElement> = {
-        h1: () => { const el = document.createElement("h1"); el.textContent = "标题一"; el.style.cssText = "min-height:24px;margin:8px 0;color:inherit"; return el; },
-        h2: () => { const el = document.createElement("h2"); el.textContent = "标题二"; el.style.cssText = "min-height:20px;margin:8px 0;color:inherit"; return el; },
-        h3: () => { const el = document.createElement("h3"); el.textContent = "标题三"; el.style.cssText = "min-height:18px;margin:8px 0;color:inherit"; return el; },
-        p: () => { const el = document.createElement("p"); el.textContent = "正文段落，双击编辑文字内容。"; el.style.cssText = "min-height:18px;margin:8px 0;color:inherit"; return el; },
+        h1: () => { const el = document.createElement("h1"); el.textContent = "标题一"; Object.assign(el.style, { minHeight: "24px", margin: "8px 0", color: "inherit" }); return el; },
+        h2: () => { const el = document.createElement("h2"); el.textContent = "标题二"; Object.assign(el.style, { minHeight: "20px", margin: "8px 0", color: "inherit" }); return el; },
+        h3: () => { const el = document.createElement("h3"); el.textContent = "标题三"; Object.assign(el.style, { minHeight: "18px", margin: "8px 0", color: "inherit" }); return el; },
+        p: () => { const el = document.createElement("p"); el.textContent = "正文段落，双击编辑文字内容。"; Object.assign(el.style, { minHeight: "18px", margin: "8px 0", color: "inherit" }); return el; },
         card: () => {
           const el = document.createElement("div");
-          el.innerHTML = "<h3>卡片标题</h3><p>卡片内容，可嵌套图片和文字。</p>";
+          replaceEditableContent(el, "<h3>卡片标题</h3><p>卡片内容，可嵌套图片和文字。</p>");
           Object.assign(el.style, { padding: "16px", border: "1px solid #ddd", borderRadius: "6px", margin: "8px 0", background: "#fff" });
           return el;
         },
@@ -3943,7 +3930,7 @@ class EditorRuntime {
         && live.shadowRoot
         && !live.hasAttribute("data-hs-materialized-shadow-root")
       ) {
-        copied.innerHTML = live.shadowRoot.innerHTML;
+        copied.replaceChildren(...Array.from(live.shadowRoot.childNodes, (child) => child.cloneNode(true)));
         copied.setAttribute("data-hs-materialized-shadow-root", "");
       }
     }
@@ -4048,7 +4035,7 @@ class EditorRuntime {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".csv,text/csv";
-    input.style.display = "none";
+    input.hidden = true;
     document.body.appendChild(input);
     input.addEventListener("change", () => {
       const file = input.files?.[0];
@@ -4425,7 +4412,7 @@ class EditorRuntime {
       const afterRect = keepSelected.getBoundingClientRect();
       if (afterRect.width === 0 || afterRect.height === 0) {
         console.warn("[applyTextStyle] element collapsed to 0×0, recovering");
-        keepSelected.innerHTML = beforeHtml;
+        replaceEditableContent(keepSelected, beforeHtml);
         if (!wasCe) keepSelected.removeAttribute("contenteditable");
         this.setSelection(null);
         postToHost({ type: "notice", message: "样式应用失败，元素已恢复" });

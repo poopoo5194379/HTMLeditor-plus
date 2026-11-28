@@ -8,8 +8,6 @@ export interface FlowDrag {
   beforeIndex: number;
   signature: string;
   lastTargetId: string | null;
-  pointerEvents: string;
-  opacity: string;
 }
 
 export function beginFlowDrag(
@@ -24,9 +22,7 @@ export function beginFlowDrag(
     parent,
     beforeIndex: [...parent.children].indexOf(element),
     signature: signatureOf(element),
-    lastTargetId: null,
-    pointerEvents: element.style.pointerEvents,
-    opacity: element.style.opacity
+    lastTargetId: null
   };
   try {
     element.setPointerCapture(pointerId);
@@ -34,8 +30,7 @@ export function beginFlowDrag(
     // Mouse-driven or synthetic drags do not always have an active Pointer
     // Event ID. Document-level move/up listeners still keep the drag stable.
   }
-  element.style.pointerEvents = "none";
-  element.style.opacity = "0.45";
+  element.classList.add("hs-flow-dragged");
   return state;
 }
 
@@ -78,8 +73,7 @@ export function updateFlowDrag(
 }
 
 export function finishFlowDrag(state: FlowDrag): CommandPayload | null {
-  state.element.style.pointerEvents = state.pointerEvents;
-  state.element.style.opacity = state.opacity;
+  state.element.classList.remove("hs-flow-dragged");
   const afterIndex = [...state.parent.children].indexOf(state.element);
   if (afterIndex === state.beforeIndex) return null;
   return {

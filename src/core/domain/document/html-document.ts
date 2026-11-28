@@ -1,3 +1,5 @@
+import { replaceEditableContent } from "../../shared/markup-fragment";
+import { sourceStylesheet } from "../../shared/document-stylesheet";
 import { parseHTML } from "linkedom";
 import { HtmlStudioError } from "../../shared/errors";
 import { newNodeId } from "../../shared/ids";
@@ -69,9 +71,9 @@ function applyManagedStyle(
     existing?.remove();
     return;
   }
-  const style = existing ?? document.createElement("style");
+  const style = existing ?? sourceStylesheet(document, css);
   style.setAttribute("data-hs-managed-style", styleId);
-  style.textContent = css;
+  if (existing) existing.textContent = css.replace(/<\/style/gi, "<\\/style");
   if (!existing) (document.head ?? document.documentElement).appendChild(style);
 }
 
@@ -179,7 +181,7 @@ export function applyCommandToHtml(
       findNode(document, payload.nodeId).textContent = payload.after;
       break;
     case "text.patchStyle":
-      findNode(document, payload.nodeId).innerHTML = payload.after;
+      replaceEditableContent(findNode(document, payload.nodeId), payload.after);
       break;
     case "attribute.set": {
       const node = findNode(document, payload.nodeId);
@@ -196,7 +198,7 @@ export function applyCommandToHtml(
       }
       // Command v1 calls this field `text`, but it stores innerHTML. Using
       // textContent here would escape nested elements during paste and undo.
-      node.innerHTML = payload.node.text;
+      replaceEditableContent(node, payload.node.text);
       const reference = parent.children.item(payload.index);
       if (reference) parent.insertBefore(node, reference);
       else parent.appendChild(node);
@@ -238,7 +240,7 @@ export function applyCommandToHtml(
         findNode(document, change.nodeId).textContent = change.after;
       }
       for (const change of payload.html) {
-        findNode(document, change.nodeId).innerHTML = change.after;
+        replaceEditableContent(findNode(document, change.nodeId), change.after);
       }
       for (const change of payload.styles) {
         applyDeclarations(findNode(document, change.nodeId), change.after);

@@ -8,9 +8,8 @@ const bootstrap = `<!doctype html><meta charset="utf-8"><script>
   port1.onmessage = (event) => {
     if (typeof event.data !== "string") return;
     port1.close();
-    document.open();
-    document.write(event.data);
-    document.close();
+    const documentSource = new Blob([event.data], { type: "text/html;charset=utf-8" });
+    location.replace(URL.createObjectURL(documentSource));
   };
   parent.postMessage({ source: "${EMBEDDED_CANVAS_REQUEST}" }, "*", [port2]);
 })();

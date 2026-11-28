@@ -27,7 +27,6 @@ function buildHandle(dir: ResizeDirection): HTMLDivElement {
   h.dataset.hsResizeHandle = "";
   h.dataset.hsResizeDir = dir;
   const isCorner = dir.length === 2;
-  const size = isCorner ? "10px" : dir === "n" || dir === "s" ? "6px" : "6px";
   const wide = isCorner ? "10px" : dir === "n" || dir === "s" ? "16px" : "6px";
   const tall = isCorner ? "10px" : dir === "n" || dir === "s" ? "6px" : "16px";
   Object.assign(h.style, {
@@ -83,10 +82,10 @@ export class SelectionOverlay {
     }
     this.boxEls.forEach((box, i) => {
       const el = targets[i];
-      if (!el?.isConnected) { box.style.display = "none"; return; }
+      if (!el?.isConnected) { box.hidden = true; return; }
+      box.hidden = false;
       const r = el.getBoundingClientRect();
       Object.assign(box.style, {
-        display: "block",
         borderStyle: el === primary ? "solid" : "dashed",
         left: `${r.left}px`, top: `${r.top}px`,
         width: `${r.width}px`, height: `${r.height}px`
@@ -94,7 +93,7 @@ export class SelectionOverlay {
     });
 
     // --- 8 resize handles ---
-    for (const h of this.handles.values()) h.style.display = "none";
+    for (const h of this.handles.values()) h.hidden = true;
     if (!primary?.isConnected) return;
     const rect = primary.getBoundingClientRect();
     for (const dir of this.directions) {
@@ -102,7 +101,7 @@ export class SelectionOverlay {
       const pos = HANDLE_POSITION[dir];
       const left = pos.cx === "left" ? rect.left : pos.cx === "right" ? rect.right - 5 : rect.left + rect.width / 2 - 5;
       const top = pos.cy === "top" ? rect.top : pos.cy === "bottom" ? rect.bottom - 5 : rect.top + rect.height / 2 - 5;
-      handle.style.display = "block";
+      handle.hidden = false;
       handle.style.left = `${left}px`;
       handle.style.top = `${top}px`;
     }

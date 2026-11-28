@@ -92,7 +92,7 @@ test("the saved Chart.js bootstrap restores data without replacing option resolv
   const script = exported.match(/<script data-hs-chart-runtime>([\s\S]+?)<\/script>/)[1];
   runInNewContext(script, {
     window: { Chart: { instances: { one: chart } }, setTimeout: (callback) => callback(), addEventListener: () => {} },
-    document: { querySelector: () => ({ textContent: manifest }) }
+    document: { querySelector: (selector) => selector.startsWith("meta") ? null : { textContent: manifest } }
   });
   assert.equal(chart.config.data.datasets[0].data[0], 16);
 });
@@ -115,4 +115,13 @@ test("chart grid edits preserve per-point styling and reject invalid numbers", a
   assert.deepEqual(changed.series[0].data, [{ value: 32, itemStyle: { color: "red" } }]);
   assert.equal(data.series[0].data[0].value, 24);
   assert.throws(() => patchChartGrid(data, new Map([["0:0", "abc"]])), /填入数字/);
+});
+
+test("editable markup keeps contextual table rows and discards executable content", async () => {
+  const { replaceEditableContent } = await loadModule("src/core/shared/markup-fragment.ts");
+  const { parseHTML } = await import("linkedom");
+  const { document } = parseHTML("<html><body><table><tbody></tbody></table></body></html>");
+  const body = document.querySelector("tbody");
+  replaceEditableContent(body, '<tr onclick="run()"><td><strong>7</strong><a href="java&#x09;script:run()">link</a><script>run()</script></td></tr>');
+  assert.equal(body.innerHTML, "<tr><td><strong>7</strong><a>link</a></td></tr>");
 });

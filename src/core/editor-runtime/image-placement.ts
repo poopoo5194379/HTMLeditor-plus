@@ -67,18 +67,16 @@ export function placeImage(
   });
 
   img.addEventListener("load", () => {
-    img.style.width = "";
-    img.style.minWidth = "";
-    img.style.minHeight = "";
-    img.style.border = "";
-    img.style.background = "";
-    img.style.objectFit = "";
+    img.style.removeProperty("width");
+    img.style.removeProperty("min-width");
+    img.style.removeProperty("min-height");
+    img.style.removeProperty("border");
+    img.style.removeProperty("background");
+    img.style.removeProperty("object-fit");
   }, { once: true });
 
   img.addEventListener("error", () => {
-    img.style.border = "2px solid #e74c3c";
-    img.style.background = "#fff0f0";
-    img.style.padding = "8px";
+    img.classList.add("hs-image-load-failed");
     img.alt = "⚠ 图片加载失败";
     console.error("[SierraStudio] Failed to load image:", path);
   }, { once: true });

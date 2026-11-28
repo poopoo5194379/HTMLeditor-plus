@@ -1,3 +1,4 @@
+import { getManagedCanvasCss, setManagedCanvasCss } from "../canvas-css";
 import type { CommandPayload } from "../../domain/commands/schema";
 
 const STYLE_ID = "theme";
@@ -49,24 +50,14 @@ export class ThemeController {
 
   private readState(): ThemeState {
     return {
-      beforeCss: document.querySelector<HTMLStyleElement>(
-        `style[data-hs-managed-style="${STYLE_ID}"]`
-      )?.textContent ?? null,
+      beforeCss: getManagedCanvasCss(document, STYLE_ID),
       beforeMode: document.body.getAttribute(MODE_ATTRIBUTE)
     };
   }
 
   private mutate(css: string, mode: "light" | "dark"): void {
     document.body.setAttribute(MODE_ATTRIBUTE, mode);
-    let style = document.querySelector<HTMLStyleElement>(
-      `style[data-hs-managed-style="${STYLE_ID}"]`
-    );
-    if (!style) {
-      style = document.createElement("style");
-      style.dataset.hsManagedStyle = STYLE_ID;
-      (document.head ?? document.documentElement).append(style);
-    }
-    style.textContent = css;
+    setManagedCanvasCss(document, STYLE_ID, css);
   }
 
   private restore(state: ThemeState): void {
@@ -75,15 +66,6 @@ export class ThemeController {
     } else {
       document.body.setAttribute(MODE_ATTRIBUTE, state.beforeMode);
     }
-    const style = document.querySelector<HTMLStyleElement>(
-      `style[data-hs-managed-style="${STYLE_ID}"]`
-    );
-    if (state.beforeCss === null) style?.remove();
-    else {
-      const target = style ?? document.createElement("style");
-      target.dataset.hsManagedStyle = STYLE_ID;
-      target.textContent = state.beforeCss;
-      if (!style) (document.head ?? document.documentElement).append(target);
-    }
+    setManagedCanvasCss(document, STYLE_ID, state.beforeCss);
   }
 }

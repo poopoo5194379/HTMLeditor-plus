@@ -12,3 +12,6 @@ new Chart(document.querySelector("#chartjs"), {
   options: { responsive: true, maintainAspectRatio: false, plugins: { title: { display: true, text: "触达变化" } } }
 });
 Plotly.newPlot("plotly", [{ x: ["A", "B"], y: [5, 8], type: "bar" }], { title: "渠道分布" });
+
+const cloud = echarts.init(document.querySelector("#cloud"));
+cloud.setOption({ series: [{ type: "wordCloud", data: [{ name: "Alpha", value: 12 }, { name: "Beta", value: 7 }] }] });

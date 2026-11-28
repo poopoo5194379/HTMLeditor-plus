@@ -684,7 +684,7 @@ class SvgChartHandle implements ChartHandle {
   }
 
   resize(): void {
-    this.svg.style.maxWidth = "100%";
+    this.svg.classList.add("hs-svg-chart-fit");
   }
 }
 

@@ -1,7 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const editorWindow = window as typeof window & { echarts?: typeof bundledECharts };
-  const charts = editorWindow.echarts ?? bundledECharts;
-  editorWindow.echarts = charts;
+  const editorWindow = window as typeof window & { echarts?: typeof import("echarts") };
+  const charts = editorWindow.echarts;
+  if (!charts) return;
   const resize = new ResizeObserver((entries) => {
     for (const entry of entries) charts.getInstanceByDom(entry.target as HTMLElement)?.resize();
   });

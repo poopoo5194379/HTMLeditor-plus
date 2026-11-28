@@ -1,3 +1,4 @@
+import { sourceStylesheet } from "../../shared/document-stylesheet";
 import { z } from "zod";
 
 export const WatermarkAnchorSchema = z.enum([
@@ -93,12 +94,12 @@ export function parseWatermarkSettings(value: unknown): WatermarkSettings {
 export function readWatermarkSettings(
   document: Document
 ): WatermarkSettings | null {
-  const manifest = document.querySelector<HTMLScriptElement>(
-    `script[${MANIFEST_ATTRIBUTE}]`
-  );
-  if (!manifest?.textContent) return null;
+  const stored = document.querySelector(`meta[${MANIFEST_ATTRIBUTE}]`)?.getAttribute("content");
+  const legacy = document.querySelector(`script[${MANIFEST_ATTRIBUTE}]`)?.textContent;
+  const value = stored ?? legacy;
+  if (!value) return null;
   try {
-    return parseWatermarkSettings(JSON.parse(manifest.textContent));
+    return parseWatermarkSettings(JSON.parse(value));
   } catch {
     return null;
   }
@@ -204,29 +205,30 @@ function appliesToPage(item: WatermarkItem, pageNumber: number): boolean {
 
 export function applyWatermarksToDocument(
   document: Document,
-  value: WatermarkSettings
+  value: WatermarkSettings,
+  liveStylesheet?: (css: string | null) => void
 ): void {
   const settings = parseWatermarkSettings(value);
   for (const layer of document.querySelectorAll(`[${LAYER_ATTRIBUTE}]`)) {
     layer.remove();
   }
   document.querySelector(`style[${STYLE_ATTRIBUTE}]`)?.remove();
-  document.querySelector(`script[${MANIFEST_ATTRIBUTE}]`)?.remove();
+  for (const element of document.querySelectorAll(`script[${MANIFEST_ATTRIBUTE}], meta[${MANIFEST_ATTRIBUTE}]`)) {
+    element.remove();
+  }
+  const hasWatermarks = settings.items.length > 0 || settings.suppressedSelectors.length > 0;
+  const css = hasWatermarks ? renderWatermarkCss(settings) : null;
+  if (liveStylesheet) liveStylesheet(css);
+  else if (css !== null) {
+    const style = sourceStylesheet(document, css);
+    style.setAttribute(STYLE_ATTRIBUTE, "");
+    (document.head ?? document.documentElement).append(style);
+  }
+  if (!hasWatermarks) return;
 
-  if (
-    settings.items.length === 0
-    && settings.suppressedSelectors.length === 0
-  ) return;
-
-  const style = document.createElement("style");
-  style.setAttribute(STYLE_ATTRIBUTE, "");
-  style.textContent = renderWatermarkCss(settings);
-  (document.head ?? document.documentElement).append(style);
-
-  const manifest = document.createElement("script");
-  manifest.type = "application/json";
+  const manifest = document.createElement("meta");
   manifest.setAttribute(MANIFEST_ATTRIBUTE, "");
-  manifest.textContent = JSON.stringify(settings).replaceAll("</", "<\\/");
+  manifest.setAttribute("content", JSON.stringify(settings));
   (document.head ?? document.documentElement).append(manifest);
 
   pageElements(document).forEach((page, index) => {

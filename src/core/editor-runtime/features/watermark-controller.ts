@@ -1,3 +1,4 @@
+import { setManagedCanvasCss } from "../canvas-css";
 import type { CommandPayload } from "../../domain/commands/schema";
 import {
   applyWatermarksToDocument,
@@ -150,7 +151,7 @@ export class WatermarkController {
   }
 
   private apply(settings: WatermarkSettings): void {
-    applyWatermarksToDocument(document, settings);
+    applyWatermarksToDocument(document, settings, (css) => setManagedCanvasCss(document, "watermarks", css));
     this.bindInteractions();
   }
 

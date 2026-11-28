@@ -6,7 +6,9 @@
 
 ## 安装
 
-1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 **HTMLeditor-plus-0.3.1.zip**。
+需要 Obsidian 桌面端 1.8.7 或更新版本。
+
+1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 `HTMLeditor-plus-<version>.zip`。
 2. 解压，将完整的 `sierrastudio-html-editor` 文件夹放入库里的 `.obsidian/plugins/`。
 3. 在「设置 → 第三方插件」启用 **HTMLeditor+**。
 
@@ -36,6 +38,7 @@
 
 ```sh
 npm ci
+npm run lint:review
 npm test
 npm run package
 ```

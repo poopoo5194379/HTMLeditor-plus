@@ -1,3 +1,4 @@
+import { replaceEditableContent } from "../shared/markup-fragment";
 import type { CommandPayload } from "../domain/commands/schema";
 import {
   DYNAMIC_ID_PREFIX,
@@ -55,7 +56,7 @@ const ANCHOR_SELF_PATH = "$";
 
 function normalizedDynamicHtml(html: string): string {
   const template = document.createElement("template");
-  template.innerHTML = html;
+  replaceEditableContent(template, html);
   for (const element of template.content.querySelectorAll<HTMLElement>(
     "[data-hs-id]"
   )) {
@@ -598,7 +599,7 @@ export class DynamicNodeManager {
       && normalizedDynamicHtml(element.innerHTML)
         !== normalizedDynamicHtml(patch.html)
     ) {
-      element.innerHTML = patch.html;
+      replaceEditableContent(element, patch.html);
     }
   }
 }
