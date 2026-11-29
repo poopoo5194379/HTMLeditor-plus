@@ -8,15 +8,21 @@
 
 需要 Obsidian 桌面端 1.8.7 或更新版本。
 
+### 从 Obsidian 社区安装
+
+在 Obsidian 打开「设置 → 第三方插件 → 浏览」，搜索 **HTMLeditor+**，点击「安装」，再点击「启用」。如果开启了安全模式，先点击「启用第三方插件」。
+
+### 从 GitHub 安装 ZIP
+
 1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 `HTMLeditor-plus-<version>.zip`。
 2. 解压，将完整的 `sierrastudio-html-editor` 文件夹放入库里的 `.obsidian/plugins/`。
-3. 在「设置 → 第三方插件」启用 **HTMLeditor+**。
+3. 重新打开 Obsidian，在「设置 → 第三方插件 → 已安装插件」打开 **HTMLeditor+** 右侧的开关。
 
 也可以把 Release 里的 `main.js`、`manifest.json` 和 `styles.css` 三个文件放到上述插件文件夹。一个安装包同时包含中英文界面和所有内置运行库。
 
 ## 使用
 
-- 点击库里的 `.html` 或 `.htm` 文件，或运行「HTMLeditor+：导入 HTML 文件」。导入位置跟随 Obsidian 的附件设置。图片、样式和脚本等配套资源需要保留原有相对路径。
+- 打开库里自己的 `.html` 或 `.htm` 文件，或打开命令面板，运行「HTMLeditor+：导入 HTML 文件」。导入位置跟随 Obsidian 的附件设置。图片、样式和脚本等配套资源需要保留原有相对路径。
 - 点击「进入编辑」，在画布选择元素。右侧属性栏可编辑内容、布局、文字和外观。选中文档中的表格后，可以逐格修改或粘贴制表符分隔的数据。
 - 受支持的图表可以改标题、颜色、图例和数据。常用数据点用网格编辑，复杂数据用 JSON。
 - 点击「保存」或按 `Ctrl/Cmd+S`。如果磁盘文件已有改动，可以选择「另存编辑副本」，保留两份版本。
@@ -30,7 +36,6 @@
 - 用 `srcdoc` 组织内嵌页面的 HTML 演示支持预览和翻页。可视化编辑作用于这类演示的外层文档。
 - 依赖其他库的图表可以读取库内的兼容脚本。安装包不分发 Highcharts。远程脚本、外部接口、外链 iframe 和 PDF/PPTX 导出属于当前支持范围之外。
 - HTML 在隔离画布中运行，请使用来源可信的文件。插件没有遥测或云端服务。文件保存在 Obsidian 库内，保存时保留作者的相对资源链接。
-- 可以把[示例 HTML 和配套资源](tests/fixtures/)一起复制到库里，打开 `Chart report.html` 试用。示例使用虚构数据。
 
 ## 开发
 
