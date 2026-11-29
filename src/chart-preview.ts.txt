@@ -19,7 +19,7 @@ document.addEventListener("DOMContentLoaded", () => {
       charts.init(node).setOption(buildEChartsOption(config));
       resize.observe(node);
     } catch (error) {
-      console.error("Could not start SierraStudio chart", error);
+      console.error("Could not start an HTMLeditor+ chart", error);
     }
   }
 }, { once: true });

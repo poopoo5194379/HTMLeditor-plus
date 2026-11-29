@@ -111,7 +111,7 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
     window.echarts.getInstanceByDom(node).getOption().series[0].type), "wordCloud");
   assert.equal(await frame.locator("#chartjs").evaluate((node) => window.Chart.getChart(node).data.datasets[0].data[1]), 9);
   await frame.locator("#plotly svg.main-svg").first().waitFor();
-  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().series[0].data[1]?.value === 18), "SierraStudio chart preview");
+  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().series[0].data[1]?.value === 18), "HTMLeditor+ chart preview");
   await frame.locator("#check").click();
   assert.equal(await frame.locator("#check").textContent(), "交互正常");
   assert.equal(await heading.evaluate(() => {
@@ -144,7 +144,7 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   await frame.locator("#built-in canvas").first().click();
   await chartTitle.fill("已更新的内置图表");
   await page.getByRole("button", { name: "应用图表更改", exact: true }).click();
-  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node).getOption().title[0].text === "已更新的内置图表"), "updated SierraStudio built-in chart");
+  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node).getOption().title[0].text === "已更新的内置图表"), "updated HTMLeditor+ built-in chart");
   await frame.locator("#chartjs").click();
   await page.getByRole("button", { name: "以表格编辑图表数据", exact: true }).click();
   const grid = page.locator(".ss-html-data-modal");
@@ -204,7 +204,7 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   assert.equal(await frame.locator("#data-table strong").textContent(), "32");
   assert.equal(await frame.locator("#data-table tbody tr").last().locator("td").last().textContent(), "46");
   await until(() => frame.locator("#chartjs").evaluate((node) => window.Chart.getChart(node).data.datasets[0].data[1] === 12), "Chart.js data after reopening");
-  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().title[0].text === "已更新的内置图表"), "SierraStudio chart after reopening");
+  await until(() => frame.locator("#built-in").evaluate((node) => window.echarts.getInstanceByDom(node)?.getOption().title[0].text === "已更新的内置图表"), "HTMLeditor+ chart after reopening");
   assert.deepEqual(observedErrors, []);
 
   await page.getByRole("button", { name: "进入编辑", exact: true }).click();

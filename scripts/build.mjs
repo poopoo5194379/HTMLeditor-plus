@@ -51,7 +51,7 @@ const preview = await build({
       plugin.onLoad({ filter: /editor-runtime[\\/]index\.ts$/ }, async ({ path }) => {
         const contents = await readSource(path);
         const start = "new EditorRuntime().start();";
-        if (!contents.includes(start)) throw new Error("SierraStudio runtime entry changed");
+        if (!contents.includes(start)) throw new Error("HTMLeditor+ runtime entry changed");
         return { contents: contents.replace(start, () => previewEntry), loader: "ts" };
       });
     }

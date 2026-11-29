@@ -78,7 +78,7 @@ export function placeImage(
   img.addEventListener("error", () => {
     img.classList.add("hs-image-load-failed");
     img.alt = "⚠ 图片加载失败";
-    console.error("[SierraStudio] Failed to load image:", path);
+    console.error("[HTMLeditor+] Failed to load image:", path);
   }, { once: true });
 
   parent.appendChild(img);
