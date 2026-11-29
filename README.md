@@ -15,7 +15,7 @@ In Obsidian, go to **Settings → Community plugins → Browse**, search for **H
 ### From a GitHub ZIP
 
 1. Download `HTMLeditor-plus-<version>.zip` from [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest).
-2. Extract the entire `sierrastudio-html-editor` folder into your vault’s `.obsidian/plugins/` directory.
+2. Extract the ZIP and copy the entire folder it contains into your vault’s `.obsidian/plugins/` directory.
 3. Reopen Obsidian and turn on **HTMLeditor+** under **Settings → Community plugins → Installed plugins**.
 
 The three individual release files, `main.js`, `manifest.json`, and `styles.css`, can also be copied into that plugin folder. Both interface languages and all bundled runtimes are included in the same package.
@@ -50,4 +50,4 @@ npm run package
 
 The release files and installable ZIP are written to `dist/`. Set `SIERRA_OBSIDIAN_EXE` to a local Obsidian executable and run `npm run test:obsidian` for desktop integration tests. Tests use an isolated temporary vault.
 
-Maintained by [poopoo5194379](https://github.com/poopoo5194379). HTMLeditor+ includes parts of the MIT-licensed SierraStudio editor runtime. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICE.md).
+Maintained by [poopoo5194379](https://github.com/poopoo5194379). See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICE.md).

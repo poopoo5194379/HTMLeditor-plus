@@ -1,6 +1,6 @@
 # Third-party notices
 
-HTMLeditor+ adapts the MIT-licensed SierraStudio editor runtime. Its copyright and license are in LICENSE.
+See LICENSE for the editor runtime’s copyright and MIT license.
 
 The npm metadata of [echarts-wordcloud 2.1.0](https://www.npmjs.com/package/echarts-wordcloud/v/2.1.0) declares the ISC license. The chart extension includes code derived from wordcloud2.js.
 

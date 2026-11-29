@@ -15,7 +15,7 @@
 ### 从 GitHub 安装 ZIP
 
 1. 从 [GitHub Releases](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest) 下载 `HTMLeditor-plus-<version>.zip`。
-2. 解压，将完整的 `sierrastudio-html-editor` 文件夹放入库里的 `.obsidian/plugins/`。
+2. 解压 ZIP，将压缩包里的整个文件夹放入库里的 `.obsidian/plugins/`。
 3. 重新打开 Obsidian，在「设置 → 第三方插件 → 已安装插件」打开 **HTMLeditor+** 右侧的开关。
 
 也可以把 Release 里的 `main.js`、`manifest.json` 和 `styles.css` 三个文件放到上述插件文件夹。一个安装包同时包含中英文界面和所有内置运行库。
@@ -50,4 +50,4 @@ npm run package
 
 标准发布文件与安装 ZIP 输出到 `dist/`。设置环境变量 `SIERRA_OBSIDIAN_EXE` 指向本机的 Obsidian 程序，再运行 `npm run test:obsidian`，即可在独立临时库里执行桌面集成测试。
 
-插件由 [poopoo5194379](https://github.com/poopoo5194379) 维护。HTMLeditor+ 复用了 MIT 许可下的部分 SierraStudio 编辑运行时。参见 [许可证](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICE.md)。
+插件由 [poopoo5194379](https://github.com/poopoo5194379) 维护。参见 [许可证](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICE.md)。
