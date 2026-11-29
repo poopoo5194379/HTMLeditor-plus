@@ -57,7 +57,10 @@ test("packages only permitted resources and keeps rewritten URLs out of persiste
   const calls = [];
   const resources = {
     read: async (path) => { calls.push(path); return files.has(path) ? Buffer.from(files.get(path)) : null; },
-    vendor: async (file) => file === "chart.umd.min.js" ? Buffer.from("window.Chart = 1") : null
+    vendor: async (file) => {
+      if (file === "fragment-navigation.js") return Buffer.from("/* fragment navigation */");
+      return file === "chart.umd.min.js" ? Buffer.from("window.Chart = 1") : null;
+    }
   };
   const session = new DocumentSession(source);
   const canvas = await prepareCanvasDocument(session.working, "reports/a.html", resources, false);

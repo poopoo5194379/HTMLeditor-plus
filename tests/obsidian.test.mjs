@@ -241,6 +241,45 @@ async function openInDefaultView(page, name) {
   return page.frameLocator('iframe[title="HTML 画布"]');
 }
 
+async function checkSectionLink(canvas, link, fragment) {
+  const encoded = fragment.slice(1);
+  const decoded = decodeURIComponent(encoded);
+  const target = canvas.locator('[id="' + decoded + '"]');
+  await target.waitFor({ state: "attached", timeout: 5000 });
+  assert.ok(await target.evaluate(element => element.getBoundingClientRect().top > innerHeight));
+  await link.click();
+  await until(() => target.evaluate((element, expected) => {
+    const rect = element.getBoundingClientRect();
+    return window.location.hash === expected && rect.top >= -1 && rect.top < innerHeight;
+  }, fragment, { timeout: 400 }), "chapter remains in the canvas and scrolls into view", 2500);
+}
+
+test("Obsidian keeps fragment navigation inside the HTML canvas", { timeout: 35_000 }, () => withTestVault(async ({ page, vault }) => {
+  const name = "Fragment navigation.html";
+  const canvas = await openInDefaultView(page, name);
+  await checkSectionLink(canvas, canvas.getByRole("link", { name: "Jump to chapter" }), "#%E7%AB%A0");
+  assert.equal(await canvas.locator("html").getAttribute("data-hashchanged"), "#%E7%AB%A0");
+  assert.doesNotMatch(await readFile(join(vault, name), "utf8"), /data-hashchanged|Content-Security-Policy/);
+}, async (vault) => {
+  await writeFile(join(vault, "Fragment navigation.html"), `<!doctype html><html><head></head><body>
+    <nav><a href="#%E7%AB%A0">Jump to chapter</a></nav>
+    <div style="height: 2400px"></div>
+    <section id="章" style="height: 800px">Chapter</section>
+    <script>window.addEventListener("hashchange", () => document.documentElement.dataset.hashchanged = location.hash);</script>
+  </body></html>`);
+}));
+
+const localOutline = process.env.SIERRA_OBSIDIAN_OUTLINE_PATH;
+test("Obsidian follows the navigation in a locally supplied HTML document", {
+  skip: !localOutline, timeout: 35_000
+}, () => withTestVault(async ({ page }) => {
+  const canvas = await openInDefaultView(page, "Local outline.html");
+  const link = canvas.locator('nav a[href="#ch07"]').first();
+  await checkSectionLink(canvas, link, "#ch07");
+}, async (vault) => {
+  await cp(localOutline, join(vault, "Local outline.html"));
+}));
+
 test("Obsidian opens a large embedded presentation inside isolated frames", { timeout: 45_000 }, () => withTestVault(async ({ page }) => {
   const canvas = await openInDefaultView(page, nestedFixture);
   const inner = canvas.frameLocator('iframe[title="Embedded slides"]');

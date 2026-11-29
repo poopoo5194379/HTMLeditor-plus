@@ -41,6 +41,11 @@ const editor = await build({
   }]
 });
 
+const fragmentNavigation = await build({
+  ...browserOptions,
+  entryPoints: ["src/fragment-navigation.ts"]
+});
+
 const bootstrap = await readSource(join(root, "src", "frame-bootstrap.js"));
 const previewEntry = await readSource(join(root, "src", "chart-preview.ts.txt"));
 const preview = await build({
@@ -61,6 +66,7 @@ const preview = await build({
 const sources = Object.fromEntries(await Promise.all(Object.entries(vendors).map(async ([name, source]) =>
   [name, await readFile(join(root, "node_modules", source), "utf8")]
 )));
+sources["fragment-navigation.js"] = fragmentNavigation.outputFiles[0].text;
 sources["editor.js"] = bootstrap.replace("/* EDITOR_ENTRY */", () => editor.outputFiles[0].text);
 sources["chart-preview.js"] = preview.outputFiles[0].text;
 
