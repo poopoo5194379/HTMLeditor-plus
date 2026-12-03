@@ -128,3 +128,41 @@ test("editable markup keeps contextual table rows and discards executable conten
   replaceEditableContent(body, '<tr onclick="run()"><td><strong>7</strong><a href="java&#x09;script:run()">link</a><script>run()</script></td></tr>');
   assert.equal(body.innerHTML, "<tr><td><strong>7</strong><a>link</a></td></tr>");
 });
+
+test("embedded properties only replace the JSON payload and preserve authored HTML", async () => {
+  const { writeHtmlProperties, readHtmlProperties, readHtmlKnowledge } = await loadModule("src/html-knowledge.ts");
+  const source = '<!DOCTYPE html>\r\n<html><head data-owner="author"><title>Original title</title></head><body>\r\n'
+    + '<script>const hiddenIndexWord = 1</script><h2 id="a">Public heading</h2><p>Hello vault</p></body></html>';
+  const properties = { title: "Research", tags: ["AI/research"], rating: 3, excerpt: "</script><script>" };
+  const saved = writeHtmlProperties(source, properties);
+  const stripData = (html) => html.replace(/\r\n<script type="application\/json" id="obsidian-frontmatter">[\s\S]*?<\/script>\r\n/, "");
+  assert.equal(stripData(saved), source);
+  assert.deepEqual(readHtmlProperties(saved), { properties, invalid: false });
+  assert.equal(writeHtmlProperties(saved, properties), saved);
+  const document = readHtmlKnowledge(saved);
+  assert.deepEqual(document.anchors, [{ id: "a", label: "Public heading" }]);
+  assert.equal(document.sections[0].text, "Public heading Hello vault");
+  assert.doesNotMatch(document.text, /hiddenIndexWord/);
+  assert.match(saved, /\\u003c\/script>/);
+  assert.equal(writeHtmlProperties(saved.replace('"rating": 3', '"rating":'), properties), null);
+});
+
+test("format-aware rename and source moves rewrite only the intended href values", async () => {
+  const { rewriteHtmlLinks, localDocumentLink } = await loadModule("src/html-knowledge.ts");
+  const source = '<a HREF = "./B.html?x=1&amp;y=2#part%2Dtwo" data-keep=" &amp; ">Go</a>\n'
+    + '<a href=\'B.html&#35;part\'>Same</a><a href="/Other/B.html">Duplicate</a>'
+    + '<a href="https://example.com/B.html">External</a><a href="B.html" download>Download</a>'
+    + '<a href=../Notes.md#Notes>Relocated note</a><a href="Missing.html">Absent</a>';
+  const oldSource = "First/A.html";
+  const known = new Set([oldSource, "First/B.html", "Other/B.html", "Notes.md"]);
+  const renamed = "Targets/B & 中文's.html";
+  const actual = rewriteHtmlLinks(source, oldSource, "New/Deep/A.html", new Map([["First/B.html", renamed]]), known);
+  const expected = source.replace('./B.html?', '../../Targets/B%20%26%20%E4%B8%AD%E6%96%87%27s.html?')
+    .replace("'B.html&#35;", "'../../Targets/B%20%26%20%E4%B8%AD%E6%96%87%27s.html&#35;")
+    .replace("href=../Notes.md", "href=../../Notes.md");
+  assert.equal(actual, expected);
+  const baseDocument = '<!doctype html><head><base href="https://example.com/"/></head><body>' + source + '</body>';
+  assert.equal(rewriteHtmlLinks(baseDocument, oldSource, "New/Deep/A.html", new Map([["First/B.html", renamed]]), known), baseDocument);
+  assert.deepEqual(localDocumentLink("../../Targets/B%20%26%20%E4%B8%AD%E6%96%87%27s.html#part%2Dtwo", "New/Deep/A.html"),
+    { path: renamed, fragment: "part%2Dtwo" });
+});

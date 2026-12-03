@@ -397,3 +397,136 @@ test("Obsidian switches the plugin between Chinese and English", { timeout: 45_0
   assert.equal((await stored()).language, "zh");
   assert.equal(await page.evaluate((id) => window.app.plugins.getPlugin(id).manifest.author, pluginId), "poopoo5194379");
 }));
+
+const knowledgeSource = `<!DOCTYPE html><html><head><title>Knowledge fixture</title></head><body>
+<a id="target-link" href="./Reference.html?x=1&amp;y=2#part%2Dtwo" data-keep="a&amp;b">Reference chapter</a>
+<a id="md-link" href='../Knowledge note.md#Notes'>Note heading</a>
+<a href="/Other/Reference.html">Same name elsewhere</a><h2 id="evidence">Evidence</h2>
+<p>UniqueKnowledgeBody492</p><script>const NotIndexed865 = 1;</script></body></html>`;
+const knowledgeTarget = '<!DOCTYPE html><html><head></head><body><h2 id="part-two">Target heading</h2></body></html>';
+const knowledgeNote = "# Start\n\n[[First/Source.html#evidence|HTML evidence]]\n\n# Notes\n";
+
+async function prepareKnowledge(vault) {
+  for (const folder of ["First", "Other", "Targets", "Deep"]) await mkdir(join(vault, folder));
+  await writeFile(join(vault, "First", "Source.html"), knowledgeSource);
+  await writeFile(join(vault, "First", "Reference.html"), knowledgeTarget);
+  await writeFile(join(vault, "Other", "Reference.html"), "<h1>Other same-named file</h1>");
+  await writeFile(join(vault, "Knowledge note.md"), knowledgeNote);
+  await writeFile(join(vault, ".obsidian", "app.json"), JSON.stringify({ alwaysUpdateLinks: true }));
+}
+
+async function openVaultFile(page, path) {
+  await page.evaluate(async (path) => {
+    const { workspace, vault } = window.app;
+    await workspace.getLeaf(false).openFile(vault.getFileByPath(path), { active: true });
+  }, path);
+}
+
+async function renameVaultFile(page, oldPath, path) {
+  await page.evaluate(async ({ oldPath, path }) => {
+    const app = window.app;
+    await app.fileManager.renameFile(app.vault.getAbstractFileByPath(oldPath), path);
+  }, { oldPath, path });
+}
+
+test("HTML knowledge works without AMC and preserves links through rename and folder move", { timeout: 65_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    const frame = page.frameLocator('iframe[title="HTML 画布"]:visible');
+    await openVaultFile(page, "First/Source.html");
+    await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
+    await page.getByRole("textbox", { name: "标题", exact: true }).fill("Reference knowledge");
+    await page.getByRole("textbox", { name: "标签", exact: true }).fill("AI/research, test");
+    await page.getByRole("textbox", { name: "自定义属性（JSON）", exact: true }).fill('{"kind":"research","rating":3}');
+    await page.getByRole("button", { name: "保存属性", exact: true }).click();
+    await page.getByText("HTML 属性已保存", { exact: true }).first().waitFor();
+    const html = await readFile(join(vault, "First", "Source.html"), "utf8");
+    assert.equal(html.replace(/\n<script type="application\/json" id="obsidian-frontmatter">[\s\S]*?<\/script>\n/, ""), knowledgeSource);
+
+    await page.getByRole("button", { name: "HTML 章节", exact: true }).click();
+    await page.getByRole("searchbox", { name: "查找章节或锚点" }).fill("evidence");
+    await page.getByRole("button", { name: "跳转", exact: true }).click();
+    await until(() => frame.locator("#evidence").evaluate(() => location.hash === "#evidence"), "jumped to chapter");
+    await frame.locator("#target-link").click();
+    await until(() => frame.locator("#part-two").evaluate(() => decodeURIComponent(location.hash) === "#part-two", { timeout: 650 }), "HTML to HTML chapter");
+    await openVaultFile(page, "Knowledge note.md");
+    await page.evaluate(async () => { await window.app.workspace.openLinkText("First/Source.html#evidence", "Knowledge note.md", false); });
+    await until(() => frame.locator("#evidence").evaluate(() => location.hash === "#evidence", { timeout: 650 }), "native Markdown to HTML chapter");
+    await frame.locator("#md-link").click();
+    await until(() => page.evaluate(() => window.app.workspace.getActiveFile()?.name === "Knowledge note.md"
+      && window.app.workspace.activeLeaf.getEphemeralState().cursor?.from.line === 4), "HTML to Markdown heading");
+
+    await page.evaluate((id) => { window.app.commands.executeCommandById(id + ":search-html-content"); }, pluginId);
+    const search = page.locator(".prompt input");
+    await search.fill("#AI UniqueKnowledgeBody492");
+    await page.getByText("Reference knowledge", { exact: true }).click();
+    await until(() => frame.locator("#evidence").evaluate(() => location.hash === "#evidence", { timeout: 650 }), "search locates HTML chapter");
+
+    const newName = "First/Reference & 中文.html";
+    const movedName = "Targets/Reference & 中文.html";
+    const encodedName = "Reference%20%26%20%E4%B8%AD%E6%96%87.html";
+    const encodedQuery = "?x=1&amp;y=2#part%2Dtwo";
+    await renameVaultFile(page, "First/Reference.html", newName);
+    await until(async () => (await readFile(join(vault, "First", "Source.html"), "utf8")).includes(`href="./${encodedName}${encodedQuery}"`), "target rename updates HTML");
+    await renameVaultFile(page, newName, movedName);
+    await until(async () => (await readFile(join(vault, "First", "Source.html"), "utf8")).includes(`href="../Targets/${encodedName}${encodedQuery}"`), "target move updates HTML");
+    await renameVaultFile(page, "First", "Deep/First");
+    const movedSource = join(vault, "Deep", "First", "Source.html");
+    const finalSource = html.replace('./Reference.html?', `../../Targets/${encodedName}?`).replace('../Knowledge note.md', '../../Knowledge%20note.md');
+    await until(async () => await readFile(movedSource, "utf8") === finalSource, "source folder move preserves all other bytes");
+    const markdown = await readFile(join(vault, "Knowledge note.md"), "utf8");
+    const updatedLink = /\[\[([^#]+)#evidence\|HTML evidence\]\]/.exec(markdown)?.[1];
+    assert.ok(updatedLink);
+    assert.equal(await page.evaluate((link) => window.app.metadataCache.getFirstLinkpathDest(link, "Knowledge note.md")?.path, updatedLink),
+      "Deep/First/Source.html");
+    await openVaultFile(page, "Deep/First/Source.html");
+    await frame.locator("#target-link").click();
+    await until(() => frame.locator("#part-two").evaluate(() => decodeURIComponent(location.hash) === "#part-two", { timeout: 650 }), "rewritten link still opens chapter");
+    await writeFile(movedSource, finalSource.replace("UniqueKnowledgeBody492", "ExternallyWritten744"));
+    await until(() => page.evaluate(async (id) => {
+      const index = window.app.plugins.getPlugin(id).knowledge;
+      await index.whenReady();
+      return index.search("ExternallyWritten744").some((result) => result.file.path === "Deep/First/Source.html");
+    }, pluginId), "external write updates the HTML search index");
+    await page.evaluate(async (id) => {
+      await window.app.plugins.disablePluginAndSave(id);
+      await window.app.plugins.enablePluginAndSave(id);
+    }, pluginId);
+    await until(() => page.evaluate(async (id) => {
+      const index = window.app.plugins.getPlugin(id).knowledge;
+      await index.whenReady();
+      return index.search("#AI ExternallyWritten744").some((result) => result.file.path === "Deep/First/Source.html");
+    }, pluginId), "reenabling the plugin rebuilds search from HTML");
+    assert.equal(await readFile(movedSource, "utf8"), finalSource.replace("UniqueKnowledgeBody492", "ExternallyWritten744"));
+  }, prepareKnowledge));
+
+const amcAssets = process.env.HTML_EDITOR_PLUS_TEST_AMC;
+test("HTML knowledge projects only properties through optional AMC", { timeout: 45_000, skip: !amcAssets },
+  () => withTestVault(async ({ page, vault }) => {
+    await page.evaluate(async () => { await window.app.plugins.enablePluginAndSave("advanced-metadata-cache"); });
+    const source = () => readFile(join(vault, "First", "Source.html"), "utf8");
+    await until(() => page.evaluate(() => !!window.app.plugins.getPlugin("advanced-metadata-cache")), "AMC loaded");
+    assert.equal(await page.evaluate(() => !!window.app.metadataCache.getCache("First/Source.html")?.frontmatter), false);
+    await page.evaluate(async (id) => { await window.app.plugins.getPlugin(id).changeKnowledgeSettings("useBasesProperties", true); }, pluginId);
+    await until(() => page.evaluate(() => window.app.metadataCache.getCache("First/Source.html")?.frontmatter?.kind === "research"), "HTML property cache");
+    assert.deepEqual(await page.evaluate(() => Object.keys(window.app.metadataCache.getCache("First/Source.html"))), ["frontmatter"]);
+    const basesSource = `filters:\n  and:\n    - note.kind == "research"\nformulas:\n  kindText: 'if(note.kind, note.kind, "none")'\nviews:\n  - type: table\n    name: HTML\n    order:\n      - file.name\n      - formula.kindText\n`;
+    await page.evaluate(async (source) => { await window.app.vault.create("Properties.base", source); }, basesSource);
+    await openVaultFile(page, "Properties.base");
+    await until(() => page.locator(".bases-table-cell:visible").filter({ hasText: "Source.html" }).count(), "Bases property filter includes HTML");
+    assert.deepEqual(await page.locator(".bases-table-cell:visible").allTextContents(), ["Source.html", "research"]);
+    await renameVaultFile(page, "First/Reference.html", "First/Renamed.html");
+    await until(async () => (await source()).includes('href="./Renamed.html?x=1&amp;y=2#part%2Dtwo"'), "normal rename with AMC enabled");
+    assert.doesNotMatch(await source(), /href=["']\[\]\(/);
+    await page.evaluate(async () => { await window.app.plugins.disablePluginAndSave("advanced-metadata-cache"); });
+    await until(() => page.evaluate(() => !window.app.metadataCache.getCache("First/Source.html")?.frontmatter), "AMC cache removed");
+    await openVaultFile(page, "First/Source.html");
+    await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
+    assert.match(await page.getByRole("textbox", { name: "自定义属性（JSON）" }).inputValue(), /"kind": "research"/);
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    const amc = join(vault, ".obsidian", "plugins", "advanced-metadata-cache");
+    await mkdir(amc);
+    for (const name of ["main.js", "manifest.json"]) await cp(join(amcAssets, name), join(amc, name));
+    await writeFile(join(vault, "First", "Source.html"), knowledgeSource.replace("</head>",
+      '<script id="obsidian-frontmatter" type="application/json">{"kind":"research"}</script></head>'));
+  }));

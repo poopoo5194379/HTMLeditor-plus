@@ -30,6 +30,12 @@
 
 若 HTML 扩展名已经被另一个插件接管，可用文件右键菜单的「在 HTMLeditor+ 中打开」。需要让 HTMLeditor+ 默认打开时，停用冲突的查看器并重载 Obsidian。
 
+### 管理库里的 HTML
+
+- 点击「HTML 文件属性」，把标题、标签和自定义 JSON 属性保存到 HTML 原件。用命令「HTMLeditor+：搜索 HTML 内容」查找正文和属性，也可以输入 `#AI/学习` 之类的层级标签。
+- 点击「HTML 章节」跳转到已有锚点，或复制章节链接到笔记。HTML 内指向其他 HTML 和 Markdown 的链接会在 Obsidian 中打开。Obsidian 发出改名或移动事件时，HTMLeditor+ 会更新对应 HTML 链接。开关位于「设置 → HTMLeditor+」。
+- 使用 Bases 时，安装 [Advanced Metadata Cache](https://community.obsidian.md/plugins/advanced-metadata-cache)，启用它的 Non-Markdown 模块，再打开 HTMLeditor+ 的「在 Bases 中读取 HTML 属性」。例如，可以用 `note.status == "learning"` 筛选，用公式列 `if(note.status, note.status, "")` 显示状态。HTML 搜索、属性编辑和章节跳转可独立使用。
+
 ## 兼容性和隐私
 
 - 内置 ECharts、ECharts 词云、Chart.js、D3 和 Plotly 离线运行库。数据编辑支持识别出的 ECharts 和 Chart.js 图表，以及部分可转换的 SVG 图表。
@@ -48,6 +54,6 @@ npm test
 npm run package
 ```
 
-标准发布文件与安装 ZIP 输出到 `dist/`。设置环境变量 `SIERRA_OBSIDIAN_EXE` 指向本机的 Obsidian 程序，再运行 `npm run test:obsidian`，即可在独立临时库里执行桌面集成测试。
+标准发布文件与安装 ZIP 输出到 `dist/`。设置环境变量 `SIERRA_OBSIDIAN_EXE` 指向本机的 Obsidian 程序，再运行 `npm run test:obsidian`，即可在独立临时库里执行桌面集成测试。要运行可选的 Bases 集成测试，把 `HTML_EDITOR_PLUS_TEST_AMC` 指向含 Advanced Metadata Cache 2.7.2 的 `main.js` 和 `manifest.json` 的目录。
 
 插件由 [poopoo5194379](https://github.com/poopoo5194379) 维护。参见 [许可证](LICENSE) 和[第三方声明](THIRD_PARTY_NOTICE.md)。

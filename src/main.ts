@@ -1,13 +1,16 @@
 import { Buffer } from "node:buffer";
-import { FuzzySuggestModal, getLanguage, Notice, Plugin, PluginSettingTab, Setting, TFile, type App, type Menu } from "obsidian";
+import { FuzzySuggestModal, getLanguage, Notice, Plugin, PluginSettingTab, Setting, TFile, type App, type Menu, type WorkspaceLeaf } from "obsidian";
 import runtimeAssets from "html-editor-plus-runtime";
 import { HtmlEditorView, VIEW_TYPE } from "./editor-view";
 import type { DocumentSession } from "./document-session";
 import type { FileResources } from "./canvas-document";
 import { languageOptions, resolveLanguage, translator, type LanguagePreference, type Translate } from "./i18n";
+import { HtmlKnowledgeIndex } from "./knowledge-index";
+import { HtmlSearchModal } from "./knowledge-modals";
+import { BasesProperties } from "./bases-properties";
 
 const extensions = new Set(["html", "htm"]);
-const commands = ["import-html", "open-html"] as const;
+const commands = ["import-html", "open-html", "search-html-content"] as const;
 
 function isHtml(file: unknown): file is TFile {
   return file instanceof TFile && extensions.has(file.extension.toLowerCase());
@@ -27,6 +30,15 @@ class HtmlPicker extends FuzzySuggestModal<TFile> {
 export default class HtmlEditorPlusPlugin extends Plugin {
   private readonly drafts = new WeakMap<TFile, DocumentSession>();
   private readonly vendorReads = new Map<string, Uint8Array>();
+  private settingsWrite = Promise.resolve();
+  private readonly knowledge = new HtmlKnowledgeIndex(this.app.vault, () => this.updateHtmlLinks, (file) => {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      if (leaf.view instanceof HtmlEditorView) void leaf.view.refreshAfterLinkUpdate(file);
+    }
+  });
+  private readonly bases = new BasesProperties(() => this.useBasesProperties);
+  updateHtmlLinks = true;
+  useBasesProperties = false;
   private preference: LanguagePreference = "system";
   private t: Translate = translator("en");
   private ribbon: HTMLElement | undefined;
@@ -35,10 +47,17 @@ export default class HtmlEditorPlusPlugin extends Plugin {
   get languagePreference(): LanguagePreference { return this.preference; }
 
   async onload(): Promise<void> {
-    const stored = (await this.loadData())?.language;
-    this.preference = stored === "zh" || stored === "en" ? stored : "system";
+    const stored = await this.loadData();
+    this.preference = stored?.language === "zh" || stored?.language === "en" ? stored.language : "system";
+    this.updateHtmlLinks = stored?.updateHtmlLinks !== false;
+    this.useBasesProperties = stored?.useBasesProperties === true;
     this.setTranslator();
-    this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this));
+    this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this,
+      (file, fragment, destination) => this.openFile(file, fragment, destination)));
+    this.app.workspace.onLayoutReady(() => {
+      this.addChild(this.knowledge);
+      this.addChild(this.bases);
+    });
     const conflicts: string[] = [];
     for (const extension of extensions) {
       try {
@@ -70,8 +89,7 @@ export default class HtmlEditorPlusPlugin extends Plugin {
   async changeLanguage(preference: LanguagePreference): Promise<void> {
     if (preference === this.preference) return;
     try {
-      await this.saveData({ language: preference });
-      this.preference = preference;
+      await this.saveSettings({ language: preference });
       this.setTranslator();
       this.ribbon?.setAttribute("aria-label", this.t("导入 HTML 到 HTMLeditor+"));
       for (const id of commands) this.removeCommand(id);
@@ -82,6 +100,25 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     } catch (error) {
       new Notice(this.t("语言设置保存失败：{0}", error instanceof Error ? error.message : String(error)));
     }
+  }
+
+  async changeKnowledgeSettings(key: "updateHtmlLinks" | "useBasesProperties", value: boolean): Promise<void> {
+    try { await this.saveSettings({ [key]: value }); }
+    catch (error) { new Notice(this.t("设置保存失败：{0}", error instanceof Error ? error.message : String(error))); }
+  }
+
+  private saveSettings(changes: { language?: LanguagePreference; updateHtmlLinks?: boolean; useBasesProperties?: boolean }): Promise<void> {
+    const save = this.settingsWrite.then(async () => {
+      const settings = { language: this.preference, updateHtmlLinks: this.updateHtmlLinks,
+        useBasesProperties: this.useBasesProperties, ...changes };
+      await this.saveData(settings);
+      this.preference = settings.language;
+      this.updateHtmlLinks = settings.updateHtmlLinks;
+      this.useBasesProperties = settings.useBasesProperties;
+      this.bases.sync();
+    });
+    this.settingsWrite = save.catch(() => {});
+    return save;
   }
 
   private setTranslator(): void {
@@ -96,6 +133,14 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     this.addCommand({
       id: commands[1], name: this.t("打开 HTML 文件"),
       callback: () => new HtmlPicker(this.app, this.translate, (file) => { void this.openFile(file); }).open()
+    });
+    this.addCommand({
+      id: commands[2], name: this.t("搜索 HTML 内容"), callback: async () => {
+        await this.knowledge.whenReady();
+        new HtmlSearchModal(this.app, this.translate, this.knowledge, ({ file, anchor }) => {
+          void this.openFile(file, anchor ? encodeURIComponent(anchor) : "");
+        }).open();
+      }
     });
   }
 
@@ -124,13 +169,19 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     }
   }
 
-  private async openFile(file: TFile): Promise<void> {
+  private async openFile(file: TFile, fragment = "", destination?: WorkspaceLeaf): Promise<void> {
     try {
       const workspace = this.app.workspace;
-      const existing = workspace.getLeavesOfType(VIEW_TYPE)
+      const eState = { subpath: fragment ? "#" + fragment : "" };
+      if (!isHtml(file)) {
+        const leaf = destination ?? workspace.getLeaf("tab");
+        await leaf.openFile(file, { active: true, eState });
+        return;
+      }
+      const existing = destination ?? workspace.getLeavesOfType(VIEW_TYPE)
         .find((leaf) => leaf.getViewState().state?.file === file.path);
       const leaf = existing ?? workspace.getLeaf("tab");
-      await leaf.setViewState({ type: VIEW_TYPE, active: true, state: { file: file.path } });
+      await leaf.setViewState({ type: VIEW_TYPE, active: true, state: { file: file.path } }, eState);
       await workspace.revealLeaf(leaf);
     } catch (error) {
       new Notice(this.t("无法打开 HTML：{0}", error instanceof Error ? error.message : String(error)));
@@ -182,5 +233,17 @@ class LanguageSettings extends PluginSettingTab {
         this.display();
       });
     });
+    new Setting(this.containerEl).setName(t("自动更新 HTML 链接"))
+      .setDesc(t("在 Obsidian 中改名或移动文件时，更新 HTML 中指向该文件的链接。"))
+      .addToggle((toggle) => toggle.setValue(this.editor.updateHtmlLinks).onChange(async (value) => {
+        await this.editor.changeKnowledgeSettings("updateHtmlLinks", value);
+        toggle.setValue(this.editor.updateHtmlLinks);
+      }));
+    new Setting(this.containerEl).setName(t("在 Bases 中读取 HTML 属性"))
+      .setDesc(t("可选。需要 Advanced Metadata Cache 的 Non-Markdown 模块。用 Bases 公式显示 HTML 属性。"))
+      .addToggle((toggle) => toggle.setValue(this.editor.useBasesProperties).onChange(async (value) => {
+        await this.editor.changeKnowledgeSettings("useBasesProperties", value);
+        toggle.setValue(this.editor.useBasesProperties);
+      }));
   }
 }

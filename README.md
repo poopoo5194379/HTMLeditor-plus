@@ -30,6 +30,12 @@ The three individual release files, `main.js`, `manifest.json`, and `styles.css`
 
 If another plugin owns the HTML extension, use **Open in HTMLeditor+** from the file menu. To make HTMLeditor+ the default, disable the competing viewer and reload Obsidian.
 
+### Organize HTML in your vault
+
+- Open **HTML file properties** to save a title, tags, and custom JSON properties inside the HTML file. Run **HTMLeditor+: Search HTML content** to search text and properties, or enter a nested tag such as `#ai/research`.
+- Use **HTML chapters** to jump to an existing anchor or copy a link into a note. HTML links to other HTML files and Markdown notes open in Obsidian. When Obsidian reports a rename or move, HTMLeditor+ updates matching HTML links. The switch is under **Settings → HTMLeditor+**.
+- To filter HTML in Bases, enable **Read HTML properties in Bases** and install [Advanced Metadata Cache](https://community.obsidian.md/plugins/advanced-metadata-cache) with its Non-Markdown module enabled. For a property named `status`, filter with `note.status == "learning"` and display it in a formula column with `if(note.status, note.status, "")`. HTML search, properties, and chapter links work without this integration.
+
 ## Compatibility and privacy
 
 - Bundled offline runtimes cover ECharts, ECharts Wordcloud, Chart.js, D3, and Plotly. Editing adapters cover supported ECharts and Chart.js instances, plus some SVG charts that can be converted.
@@ -48,6 +54,6 @@ npm test
 npm run package
 ```
 
-The release files and installable ZIP are written to `dist/`. Set `SIERRA_OBSIDIAN_EXE` to a local Obsidian executable and run `npm run test:obsidian` for desktop integration tests. Tests use an isolated temporary vault.
+The release files and installable ZIP are written to `dist/`. Set `SIERRA_OBSIDIAN_EXE` to a local Obsidian executable and run `npm run test:obsidian` for desktop integration tests. Tests use an isolated temporary vault. To include the optional Bases integration test, set `HTML_EDITOR_PLUS_TEST_AMC` to a directory containing the `main.js` and `manifest.json` from Advanced Metadata Cache 2.7.2.
 
 Maintained by [poopoo5194379](https://github.com/poopoo5194379). See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICE.md).

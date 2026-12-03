@@ -11,6 +11,8 @@ import { editHtmlTable, readHtmlTable } from "./html-table";
 import type { InspectorSelection } from "./inspector-selection";
 import { EMBEDDED_CANVAS_REQUEST, EMBEDDED_CANVAS_URL } from "./embedded-canvas";
 import { prepareCanvasDocument, type CanvasDocument, type FileResources } from "./canvas-document";
+import { localDocumentLink, readHtmlKnowledge, readHtmlProperties, writeHtmlProperties, type HtmlProperties } from "./html-knowledge";
+import { ChaptersModal, PropertiesModal } from "./knowledge-modals";
 
 export const VIEW_TYPE = "sierrastudio-html";
 
@@ -32,6 +34,8 @@ export class HtmlEditorView extends EditableFileView {
   private canvas: CanvasDocument | null = null;
   private waitingForSource = false;
   private port: MessagePort | null = null;
+  private navigationPort: MessagePort | null = null;
+  private fragment = "";
   private renderId = 0;
   private reading = true;
   private ready = false;
@@ -55,6 +59,8 @@ export class HtmlEditorView extends EditableFileView {
   private saveButton!: HTMLButtonElement;
   private reloadButton!: HTMLButtonElement;
   private copyButton!: HTMLButtonElement;
+  private propertiesButton!: HTMLButtonElement;
+  private chaptersButton!: HTMLButtonElement;
   private languageControl!: HTMLSelectElement;
   private languageLabel!: HTMLElement;
   private currentMessage = () => "";
@@ -62,7 +68,8 @@ export class HtmlEditorView extends EditableFileView {
 
   constructor(
     leaf: WorkspaceLeaf, private readonly resources: FileResources,
-    private readonly drafts: WeakMap<TFile, DocumentSession>, private readonly language: InterfaceLanguage
+    private readonly drafts: WeakMap<TFile, DocumentSession>, private readonly language: InterfaceLanguage,
+    private readonly openLink: (file: TFile, fragment: string, leaf: WorkspaceLeaf) => Promise<void>
   ) {
     super(leaf);
     this.t = language.translate;
@@ -71,6 +78,20 @@ export class HtmlEditorView extends EditableFileView {
   getViewType(): string { return VIEW_TYPE; }
   getIcon(): string { return "file-code"; }
   canAcceptExtension(extension: string): boolean { return /^(html|htm)$/i.test(extension); }
+
+  getEphemeralState(): Record<string, unknown> {
+    return { ...super.getEphemeralState(), subpath: this.fragment ? "#" + this.fragment : undefined };
+  }
+
+  setEphemeralState(state: unknown): void {
+    super.setEphemeralState(state);
+    const subpath = (state as { subpath?: unknown } | null)?.subpath;
+    if (typeof subpath === "string") this.jumpToChapter(subpath.replace(/^#/, ""));
+  }
+
+  async refreshAfterLinkUpdate(file: TFile): Promise<void> {
+    if (this.activeFile === file && this.reading && !this.session?.dirty) await this.reload();
+  }
 
   async onOpen(): Promise<void> {
     this.mount();
@@ -92,6 +113,8 @@ export class HtmlEditorView extends EditableFileView {
     this.saveButton = this.button(toolbar, "保存", () => this.save(), "mod-cta");
     this.reloadButton = this.button(toolbar, "读取磁盘版本", () => this.reload());
     this.copyButton = this.button(toolbar, "另存编辑副本", () => this.saveCopy());
+    this.propertiesButton = this.button(toolbar, "HTML 文件属性", () => this.openProperties());
+    this.chaptersButton = this.button(toolbar, "HTML 章节", () => this.openChapters());
     this.status = toolbar.createSpan({ cls: "ss-html-status", attr: { role: "status" } });
     const languageField = toolbar.createEl("label", { cls: "ss-html-language" });
     this.languageLabel = languageField.createSpan();
@@ -174,6 +197,7 @@ export class HtmlEditorView extends EditableFileView {
     this.activeFile = null;
     this.session = null;
     this.changedOnDisk = false;
+    this.fragment = "";
     this.closeFrame();
     this.updateToolbar();
   }
@@ -213,6 +237,10 @@ export class HtmlEditorView extends EditableFileView {
     this.saveButton.setText(this.t("保存"));
     this.reloadButton.setText(this.t("读取磁盘版本"));
     this.copyButton.setText(this.t("另存编辑副本"));
+    this.propertiesButton.setText(this.t("HTML 文件属性"));
+    this.chaptersButton.setText(this.t("HTML 章节"));
+    this.propertiesButton.disabled = this.running || !this.session;
+    this.chaptersButton.disabled = !this.session;
     this.modeButton.disabled = this.running || !this.session;
     this.undoButton.hidden = this.reading;
     this.redoButton.hidden = this.reading;
@@ -356,6 +384,8 @@ export class HtmlEditorView extends EditableFileView {
     if (this.timeout !== undefined) window.clearTimeout(this.timeout);
     this.port?.close();
     this.port = null;
+    this.navigationPort?.close();
+    this.navigationPort = null;
     this.frame?.remove();
     this.frame = null;
     this.canvas = null;
@@ -428,10 +458,99 @@ export class HtmlEditorView extends EditableFileView {
       port.close();
       return;
     }
+    if (!this.navigationPort && !this.waitingForSource && event.data?.source === "html-editor-plus-navigation") {
+      this.navigationPort = port;
+      port.onmessage = ({ data }) => {
+        if (typeof data?.href === "string" && data.href.length <= 4096 && typeof data.newTab === "boolean") {
+          void this.followLink(data.href, data.newTab);
+        }
+      };
+      if (this.fragment) port.postMessage(this.fragment);
+      return;
+    }
     if (this.reading || this.port || this.waitingForSource || event.data?.source !== "sierrastudio-editor-port") return;
     this.port = port;
     this.port.onmessage = (message: MessageEvent<FrameMessage>) => this.receive(message.data);
   };
+
+  private jumpToChapter(fragment: string): void {
+    this.fragment = fragment;
+    if (fragment) this.navigationPort?.postMessage(fragment);
+  }
+
+  private async followLink(href: string, newTab: boolean): Promise<void> {
+    const source = this.activeFile;
+    const target = source && localDocumentLink(href, source.path);
+    const file = target && this.app.vault.getFileByPath(target.path);
+    if (!target || !file) {
+      new Notice(this.t("未找到链接目标：{0}", href));
+      return;
+    }
+    if (source === file && !newTab) this.jumpToChapter(target.fragment);
+    else await this.openLink(file, target.fragment, newTab ? this.app.workspace.getLeaf("tab") : this.leaf);
+  }
+
+  private async openChapters(): Promise<void> {
+    await this.flush();
+    const file = this.activeFile;
+    if (!file || !this.session) return;
+    const { anchors } = readHtmlKnowledge(this.session.working);
+    new ChaptersModal(this.app, this.t, anchors, (id) => this.jumpToChapter(encodeURIComponent(id)), (id) => {
+      const link = this.app.fileManager.generateMarkdownLink(file, "", "#" + encodeURIComponent(id));
+      void navigator.clipboard.writeText(link).then(() => new Notice(this.t("章节链接已复制")),
+        () => new Notice(this.t("无法复制章节链接")));
+    }).open();
+  }
+
+  private async openProperties(): Promise<void> {
+    const session = this.session;
+    const file = this.activeFile;
+    if (!session || !file) return;
+    await this.flush();
+    if (this.session !== session || this.running) return;
+    if (session.dirty) { new Notice(this.t("请先保存当前画布中的更改，再编辑文件属性。")); return; }
+    if (this.changedOnDisk) { new Notice(this.t("磁盘文件已更新，请重新读取后再编辑属性。")); return; }
+    const { properties, invalid } = readHtmlProperties(session.source);
+    if (invalid) { new Notice(this.t("内嵌属性格式有误，请在原文件中校正 JSON 后重试。")); return; }
+    new PropertiesModal(this.app, this.t, properties, (next) => this.saveProperties(file, session, next)).open();
+  }
+
+  private async saveProperties(file: TFile, session: DocumentSession, properties: HtmlProperties): Promise<boolean> {
+    if (this.running || this.session !== session || session.dirty) return false;
+    this.running = true;
+    this.updateToolbar();
+    try {
+      const source = writeHtmlProperties(session.source, properties);
+      const working = writeHtmlProperties(session.working, properties);
+      if (source === null || working === null) {
+        new Notice(this.t("内嵌属性格式有误，请在原文件中校正 JSON 后重试。"));
+        return false;
+      }
+      if (source === session.source) return true;
+      await this.app.vault.process(file, (current) => {
+        if (current !== session.source) throw new FileChanged();
+        return source;
+      });
+      if (this.session === session) {
+        this.session = new DocumentSession(source, working);
+        this.changedOnDisk = false;
+        this.setMessage(() => this.t("HTML 属性已保存"));
+        await this.render(this.inspectorPanel.nodeId);
+      }
+      new Notice(this.t("HTML 属性已保存"));
+      return true;
+    } catch (error) {
+      if (error instanceof FileChanged) {
+        this.changedOnDisk = true;
+        new Notice(this.t("磁盘文件已更新，请重新读取后再编辑属性。"));
+      } else this.report("保存失败", error);
+      return false;
+    } finally {
+      this.running = false;
+      this.updateToolbar();
+      void this.checkDisk();
+    }
+  }
 
   private receive(message: FrameMessage): void {
     if (message?.source !== "html-studio-agent" || !this.session || this.reading) return;

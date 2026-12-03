@@ -321,7 +321,7 @@ export async function prepareCanvasDocument(
   }
 
   const startScripts: string[] = [];
-  if (!nestedSrcdoc) startScripts.push(await packagedScript("fragment-navigation.js"));
+  startScripts.push(await packagedScript("fragment-navigation.js"));
   const builtInCharts = Boolean(document.querySelector("[data-hs-chart]"));
   const hasWordCloud = found.has("echarts-wordcloud.min.js");
   if (!found.has("echarts.min.js") && (editor || builtInCharts || hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))) {

@@ -1,15 +1,50 @@
-// A srcdoc frame uses its parent's base URL to resolve href="#...".
-window.addEventListener("click", (event) => {
-  if (event.defaultPrevented || event.button !== 0 ||
-      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+(() => {
+  // The packaged script runs first in the sandbox, before author scripts.
+  const channel = new MessageChannel();
+  const send = channel.port1.postMessage.bind(channel.port1);
+  const assign = location.assign.bind(location);
+  window.parent.postMessage({ source: "html-editor-plus-navigation" }, "*", [channel.port2]);
 
-  const link = event.composedPath().find((entry): entry is Element =>
-    entry instanceof Element && entry.matches("a[href], area[href]"));
-  const fragment = link?.getAttribute("href")?.trim();
-  const target = link?.getAttribute("target")?.toLowerCase();
-  if (!fragment?.startsWith("#") || link?.hasAttribute("download") || (target && target !== "_self")) return;
+  function reveal(fragment: string): void {
+    if (!fragment) return;
+    const url = location.href.split("#", 1)[0] + "#" + fragment;
+    if (location.href !== url) assign(url);
+    else {
+      let id: string;
+      try { id = decodeURIComponent(fragment); } catch { id = fragment; }
+      document.getElementById(id)?.scrollIntoView();
+    }
+  }
 
-  event.preventDefault();
-  // Use a same-document URL so native scrolling, history and hashchange still work.
-  location.assign("about:srcdoc" + fragment);
-});
+  channel.port1.onmessage = ({ data }) => {
+    if (typeof data !== "string") return;
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => reveal(data), { once: true });
+    else reveal(data);
+  };
+
+  window.addEventListener("click", (event) => {
+    if (!event.isTrusted || event.defaultPrevented || event.button !== 0 || event.altKey || event.shiftKey) return;
+
+    const link = event.composedPath().find((entry): entry is Element =>
+      entry instanceof Element && entry.matches("a[href], area[href]"));
+    const href = link?.getAttribute("href")?.trim();
+    const target = link?.getAttribute("target")?.toLowerCase();
+    if (!href || link?.hasAttribute("download") || (target && !["_self", "_blank"].includes(target))) return;
+
+    const newTab = event.ctrlKey || event.metaKey || target === "_blank";
+    if (href.startsWith("#")) {
+      if (newTab) return;
+      event.preventDefault();
+      // Use the frame URL so a local hash never resolves against Obsidian's base URL.
+      if (href === "#") assign(location.href.split("#", 1)[0] + href);
+      else reveal(href.slice(1));
+      return;
+    }
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return;
+    let path: string;
+    try { path = decodeURIComponent(href.split(/[?#]/, 1)[0] ?? ""); } catch { return; }
+    if (!/\.(?:html?|md)$/i.test(path)) return;
+    event.preventDefault();
+    send({ href, newTab });
+  });
+})();
