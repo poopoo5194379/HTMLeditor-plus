@@ -4,6 +4,7 @@ import { Buffer } from "node:buffer";
 import { parseHTML } from "linkedom";
 import postcss, { type ChildNode } from "postcss";
 import valueParser from "postcss-value-parser";
+import { documentBase, resolveVaultPath, srcsetCandidates } from "./html-paths";
 import { injectChartOverrideBootstrap } from "./chart-override-bootstrap";
 import {
   detectRuntimeDependency, RUNTIME_DEPENDENCIES
@@ -50,29 +51,6 @@ function vendorFile(url: string): string | undefined {
   return packageName === "chart.js" ? "chart.umd.min.js" : packageName + ".min.js";
 }
 
-function resolvePath(source: string, base: string): { path: string; fragment: string } | null {
-  const reference = source.trim();
-  if (reference === "" || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(reference)) return null;
-  const hash = reference.indexOf("#");
-  const fragment = hash === -1 ? "" : reference.slice(hash);
-  const encodedPath = reference.split(/[?#]/, 1)[0] ?? "";
-  let name: string;
-  try { name = decodeURIComponent(encodedPath); } catch { return null; }
-  if (!name || /[\\:\u0000-\u001f]/.test(name) || name.startsWith("//")) return null;
-  const parts = name.startsWith("/") ? [] : base.split("/").slice(0, -1);
-  for (const part of name.split("/")) {
-    if (!part || part === ".") continue;
-    if (part === "..") {
-      if (!parts.length) return null;
-      parts.pop();
-    } else {
-      if (part.startsWith(".")) return null;
-      parts.push(part);
-    }
-  }
-  return { path: parts.join("/"), fragment };
-}
-
 function encode(bytes: Uint8Array, type: string, parameter = ""): string {
   return "data:" + type + parameter + ";base64," + Buffer.from(bytes).toString("base64");
 }
@@ -81,6 +59,7 @@ export interface CanvasDocument {
   html: string;
   nestedSrcdoc: boolean;
   issues: string[];
+  baseHref?: string;
   restoreAuthorUrls(value: unknown): unknown;
 }
 
@@ -88,6 +67,8 @@ export async function prepareCanvasDocument(
   html: string, path: string, files: FileResources, editor: boolean
 ): Promise<CanvasDocument> {
   const document = parseHTML(html).document;
+  const baseHref = document.querySelector("head base[href]")?.getAttribute("href") ?? undefined;
+  const basePath = documentBase(path, baseHref);
   const issues = new Set<string>();
   const authorUrls = new Map<string, string>();
   const localFiles = new Map<string, Uint8Array | null>();
@@ -111,7 +92,7 @@ export async function prepareCanvasDocument(
     return bytes;
   }
 
-  async function resource(reference: string, base: string, as?: "script"): Promise<string | null> {
+  async function resource(reference: string, base: string | null, as?: "script"): Promise<string | null> {
     const value = reference.trim();
     if (!value || value.startsWith("#") || /^data:/i.test(value)) return value;
 
@@ -123,7 +104,7 @@ export async function prepareCanvasDocument(
       }
     }
 
-    const target = resolvePath(value, base);
+    const target = base !== null && resolveVaultPath(value, base);
     const type = target && types[extension(target.path)];
     if (!target || !type || (as === "script" && type !== "text/javascript")
 ) {
@@ -141,7 +122,7 @@ export async function prepareCanvasDocument(
     return encoded;
   }
 
-  async function rewriteValue(css: string, base: string): Promise<string> {
+  async function rewriteValue(css: string, base: string | null): Promise<string> {
     const parsed = valueParser(css);
     const urls: Array<{ original: string; replace(next: string): void }> = [];
     parsed.walk((node) => {
@@ -161,8 +142,8 @@ export async function prepareCanvasDocument(
     return parsed.toString();
   }
 
-  async function stylesheet(reference: string, base: string, parents: string[]): Promise<string | null> {
-    const file = resolvePath(reference, base);
+  async function stylesheet(reference: string, base: string | null, parents: string[]): Promise<string | null> {
+    const file = base !== null && resolveVaultPath(reference, base);
     if (!file || extension(file.path) !== "css" || parents.includes(file.path) || parents.length >= 12) {
       issue(reference);
       return null;
@@ -175,7 +156,7 @@ export async function prepareCanvasDocument(
     return rewriteCss(decoder.decode(bytes), file.path, [...parents, file.path]);
   }
 
-  async function inlineImport(rule: postcss.AtRule, base: string, parents: string[]): Promise<void> {
+  async function inlineImport(rule: postcss.AtRule, base: string | null, parents: string[]): Promise<void> {
     const tokens = valueParser(rule.params).nodes.filter((token) => token.type !== "space" && token.type !== "comment");
     const source = tokens.shift();
     const name = source?.type === "string" ? source.value :
@@ -206,10 +187,10 @@ export async function prepareCanvasDocument(
     }
     rule.replaceWith(...nodes);
   }
-  async function rewriteCss(css: string, base: string, parents: string[] = []): Promise<string> {
+  async function rewriteCss(css: string, base: string | null, parents: string[] = []): Promise<string> {
     let root: postcss.Root;
     try { root = postcss.parse(css); } catch {
-      issue(base + " (CSS)");
+      issue((base ?? path) + " (CSS)");
       return css;
     }
     const declarations: postcss.Declaration[] = [];
@@ -225,18 +206,8 @@ export async function prepareCanvasDocument(
     // URLs may contain commas (notably data: URLs). Read the URL token first,
     // then consume its optional descriptor through the next separator.
     const candidates: string[] = [];
-    let remaining = value.trim();
-    while (remaining) {
-      const match = /^[,\s]*([^\s]+)/.exec(remaining);
-      if (!match?.[1]) break;
-      const token = match[1];
-      remaining = remaining.slice(match[0].length);
-      const trailingComma = token.endsWith(",");
-      const url = token.replace(/,+$/, "");
-      const comma = remaining.indexOf(",");
-      const descriptor = trailingComma ? "" : (comma === -1 ? remaining : remaining.slice(0, comma)).trim();
-      if (!trailingComma) remaining = comma === -1 ? "" : remaining.slice(comma + 1);
-      const resolved = await resource(url, path);
+    for (const { url, descriptor } of srcsetCandidates(value)) {
+      const resolved = await resource(url, basePath);
       if (resolved) candidates.push(resolved + (descriptor ? " " + descriptor : ""));
     }
     return candidates.join(", ");
@@ -273,7 +244,7 @@ export async function prepareCanvasDocument(
       const script = node.localName === "script";
       const isStylesheet = node.localName === "link";
       if (isStylesheet) {
-        const css = await stylesheet(reference, path, []);
+        const css = await stylesheet(reference, basePath, []);
         if (css !== null) {
           const inline = sourceStylesheet(document, css);
           const media = node.getAttribute("media");
@@ -287,7 +258,7 @@ export async function prepareCanvasDocument(
         if (vendor) found.add(vendor);
       }
       const next = attribute === "srcset" ? await rewriteSrcset(reference) :
-        await resource(reference, path, script ? "script" : undefined);
+        await resource(reference, basePath, script ? "script" : undefined);
       if (!next) {
         if (script) node.remove();
         else node.removeAttribute(attribute);
@@ -300,11 +271,11 @@ export async function prepareCanvasDocument(
   }
 
   for (const style of document.querySelectorAll("style")) {
-    style.textContent = await rewriteCss(style.textContent ?? "", path);
+    style.textContent = await rewriteCss(style.textContent ?? "", basePath);
   }
   for (const node of document.querySelectorAll("[style]")) {
     const style = node.getAttribute("style") ?? "";
-    if (/url\(/i.test(style)) node.setAttribute("style", await rewriteValue(style, path));
+    if (/url\(/i.test(style)) node.setAttribute("style", await rewriteValue(style, basePath));
   }
 
   const head = document.head;
@@ -349,6 +320,7 @@ export async function prepareCanvasDocument(
     html: editor ? rendered : injectChartOverrideBootstrap(rendered),
     nestedSrcdoc,
     issues: [...issues],
+    baseHref,
     restoreAuthorUrls
   };
 }

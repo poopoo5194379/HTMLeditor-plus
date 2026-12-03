@@ -11,8 +11,8 @@ import { editHtmlTable, readHtmlTable } from "./html-table";
 import type { InspectorSelection } from "./inspector-selection";
 import { EMBEDDED_CANVAS_REQUEST, EMBEDDED_CANVAS_URL } from "./embedded-canvas";
 import { prepareCanvasDocument, type CanvasDocument, type FileResources } from "./canvas-document";
-import { localDocumentLink, readHtmlKnowledge, readHtmlProperties, writeHtmlProperties, type HtmlProperties } from "./html-knowledge";
-import { ChaptersModal, PropertiesModal } from "./knowledge-modals";
+import { addHeadingAnchors, localDocumentLink, makeDocumentHref, readHtmlKnowledge, readHtmlProperties, writeHtmlProperties, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
+import { ChaptersModal, LinkFileModal, PropertiesModal } from "./knowledge-modals";
 
 export const VIEW_TYPE = "sierrastudio-html";
 
@@ -61,6 +61,8 @@ export class HtmlEditorView extends EditableFileView {
   private copyButton!: HTMLButtonElement;
   private propertiesButton!: HTMLButtonElement;
   private chaptersButton!: HTMLButtonElement;
+  private linkButton!: HTMLButtonElement;
+  private textSelected = false;
   private inspectorButton!: HTMLButtonElement;
   private historyGroup!: HTMLElement;
   private fileTitle!: HTMLElement;
@@ -123,6 +125,8 @@ export class HtmlEditorView extends EditableFileView {
     const documents = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-document-actions" });
     this.propertiesButton = this.button(documents, "file-text", () => this.openProperties());
     this.chaptersButton = this.button(documents, "list-tree", () => this.openChapters());
+    this.linkButton = this.button(documents, "link", () => this.openInternalLink());
+    this.linkButton.addEventListener("mousedown", (event) => event.preventDefault());
     this.historyGroup = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-history" });
     this.undoButton = this.button(this.historyGroup, "undo-2", () => this.step(false), "ss-html-icon-only");
     this.redoButton = this.button(this.historyGroup, "redo-2", () => this.step(true), "ss-html-icon-only");
@@ -286,6 +290,9 @@ export class HtmlEditorView extends EditableFileView {
     this.labelButton(this.copyButton, "另存编辑副本");
     this.labelButton(this.propertiesButton, "HTML 文件属性", "文件属性");
     this.labelButton(this.chaptersButton, "HTML 章节", "章节");
+    this.labelButton(this.linkButton, "插入内部链接", "内部链接");
+    this.linkButton.hidden = this.reading;
+    this.linkButton.disabled = !this.ready || !this.textSelected || this.running;
     this.labelButton(this.inspectorButton, this.inspectorCollapsed ? "展开元素属性" : "收起元素属性");
     this.inspectorButton.hidden = this.reading;
     this.inspectorButton.setAttribute("aria-pressed", String(!this.inspectorCollapsed));
@@ -442,6 +449,7 @@ export class HtmlEditorView extends EditableFileView {
     this.canvas = null;
     this.waitingForSource = false;
     this.ready = false;
+    this.textSelected = false;
     this.restoreNodeId = undefined;
     this.refreshAfterCommand = false;
   }
@@ -531,7 +539,7 @@ export class HtmlEditorView extends EditableFileView {
 
   private async followLink(href: string, newTab: boolean): Promise<void> {
     const source = this.activeFile;
-    const target = source && localDocumentLink(href, source.path);
+    const target = source && localDocumentLink(href, source.path, this.canvas?.baseHref);
     const file = target && this.app.vault.getFileByPath(target.path);
     if (!target || !file) {
       new Notice(this.t("未找到链接目标：{0}", href));
@@ -539,6 +547,36 @@ export class HtmlEditorView extends EditableFileView {
     }
     if (source === file && !newTab) this.jumpToChapter(target.fragment);
     else await this.openLink(file, target.fragment, newTab ? this.app.workspace.getLeaf("tab") : this.leaf);
+  }
+
+  private async openInternalLink(): Promise<void> {
+    const source = this.activeFile;
+    const session = this.session;
+    const port = this.port;
+    if (!source || !session || !port || this.reading) return;
+    await this.flush();
+    if (this.session !== session || this.port !== port) return;
+    const current = (): boolean => this.session === session && this.port === port && !this.reading;
+    new LinkFileModal(this.app, this.t, (file, section) => {
+      if (current()) void this.insertInternalLink(source, file, section, current);
+    }, (file) => file === source ? session.working : undefined).open();
+  }
+
+  private async insertInternalLink(source: TFile, target: TFile, section: HtmlAnchor | undefined, current: () => boolean): Promise<void> {
+    try {
+      const href = makeDocumentHref(target.path, source.path, section?.id, this.canvas?.baseHref);
+      if (!href) { new Notice(this.t("该文档的 base href 无法解析为库内路径")); return; }
+      if (target !== source && section?.generated) {
+        await this.app.vault.process(target, (html) => {
+          const updated = addHeadingAnchors(html, section.id);
+          if (updated === html && !readHtmlKnowledge(html).anchors.some((anchor) => anchor.id === section.id && !anchor.generated)) {
+            throw new Error(this.t("目标章节已变化，请重新选择"));
+          }
+          return updated;
+        });
+      }
+      if (current()) this.send({ action: "insert-internal-link", href });
+    } catch (error) { this.report("无法应用编辑", error); }
   }
 
   private async openChapters(): Promise<void> {
@@ -622,6 +660,8 @@ export class HtmlEditorView extends EditableFileView {
         break;
       case "selection":
         this.inspectorPanel.setSelection(message.selection);
+        this.textSelected = Boolean(message.selection.hasTextSelection);
+        this.linkButton.disabled = !this.ready || !this.textSelected || this.running;
         break;
       case "command": {
         const safe = CommandPayloadSchema.safeParse(this.canvas?.restoreAuthorUrls(message.payload));

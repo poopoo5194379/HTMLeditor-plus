@@ -1583,6 +1583,9 @@ class EditorRuntime {
       case "text-style":
         this.applyTextStyle(message.property, message.value);
         break;
+      case "insert-internal-link":
+        this.insertInternalLink(message.href);
+        break;
       case "preview-text-style":
         this.previewTextStyle(message.property, message.value);
         break;
@@ -4446,6 +4449,37 @@ class EditorRuntime {
     } catch (err) {
       console.error("[applyTextStyle]", err);
     }
+  }
+
+  private insertInternalLink(href: string): void {
+    const range = this.savedTextRange?.cloneRange();
+    const block = "p,h1,h2,h3,h4,h5,h6,li,td,th,dt,dd,blockquote,pre,div";
+    const parent = (node: Node): Element | null => node instanceof Element ? node : node.parentElement;
+    const start = range && parent(range.startContainer);
+    const end = range && parent(range.endContainer);
+    const from = start?.closest(block);
+    const host = persistentAnchorOf(from ?? null);
+    if (!range || range.collapsed || !range.toString().trim() || !from || host !== from || from !== end?.closest(block) ||
+        !host.isConnected || start?.closest("a,button") || end?.closest("a,button") ||
+        range.cloneContents().querySelector(block + ",a,button,input,select,textarea") ||
+        !href || /^(?:[\w+.-]+:|\/\/)|[\u0000-\u001f]/.test(href)) {
+      postToHost({ type: "notice", message: "请选择同一段落内尚未链接的文字" });
+      return;
+    }
+    const before = host.innerHTML;
+    const anchor = document.createElement("a");
+    anchor.setAttribute("href", href);
+    anchor.append(range.extractContents());
+    // Range may clone an inline ancestor when only part of its text was selected.
+    for (const node of anchor.querySelectorAll("[id], [data-hs-id]")) {
+      const id = node.getAttribute("data-hs-id");
+      if (id && host.querySelector('[data-hs-id="' + CSS.escape(id) + '"]')) node.removeAttribute("data-hs-id");
+      if (node.id && document.getElementById(node.id)) node.removeAttribute("id");
+    }
+    range.insertNode(anchor);
+    this.savedTextRange = null;
+    this.commit({ type: "text.patchStyle", nodeId: idOf(host), before, after: host.innerHTML });
+    this.setSelection(host);
   }
 
   private wrapSelectedText(property: string, value: string): HTMLSpanElement {

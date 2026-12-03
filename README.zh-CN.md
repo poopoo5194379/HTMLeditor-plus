@@ -32,8 +32,8 @@
 
 ### 管理库里的 HTML
 
-- 点击「HTML 文件属性」，把标题、标签和自定义 JSON 属性保存到 HTML 原件。用命令「HTMLeditor+：搜索 HTML 内容」查找正文和属性，也可以输入 `#AI/学习` 之类的层级标签。
-- 点击「HTML 章节」跳转到已有锚点，或复制章节链接到笔记。HTML 内指向其他 HTML 和 Markdown 的链接会在 Obsidian 中打开。Obsidian 发出改名或移动事件时，HTMLeditor+ 会更新对应 HTML 链接。开关位于「设置 → HTMLeditor+」。
+- 点击「HTML 文件属性」，用可视化字段编辑标题、标签和自定义属性，内容保存到 HTML 原件。嵌套属性可以使用「高级 JSON」。用命令「HTMLeditor+：搜索 HTML 内容」查正文和属性，也可以输入 `#AI/学习` 之类的层级标签。
+- 在编辑模式选中同一段落内的文字，点「内部链接」，选择 HTML 或 Markdown 文件及目标章节。点「HTML 章节」可以跳到标题或复制链接。Obsidian 发出改名或移动事件时，HTMLeditor+ 会更新对应 HTML 链接。开关位于「设置 → HTMLeditor+」。
 - 使用 Bases 时，安装 [Advanced Metadata Cache](https://community.obsidian.md/plugins/advanced-metadata-cache)，启用它的 Non-Markdown 模块，再打开 HTMLeditor+ 的「在 Bases 中读取 HTML 属性」。例如，可以用 `note.status == "learning"` 筛选，用公式列 `if(note.status, note.status, "")` 显示状态。HTML 搜索、属性编辑和章节跳转可独立使用。
 
 ## 兼容性和隐私

@@ -490,6 +490,17 @@
 .ss-html-modal-fields .ss-html-field { margin: 0; font-size: var(--ss-body); gap: 6px; }
 .ss-html-modal-fields textarea { font-family: var(--font-monospace); background: var(--ss-subtle); }
 .ss-html-modal-fields .ss-html-field-help { color: var(--ss-muted); font-size: var(--ss-label); line-height: 1.4; }
+.ss-html-property-fields [hidden] { display: none !important; }
+.ss-html-property-bar, .ss-html-property-row { display: flex; align-items: center; gap: 8px; }
+.ss-html-property-bar { justify-content: space-between; margin-bottom: 8px; }
+.ss-html-property-bar h3 { margin: 0; font: 600 var(--ss-body) var(--font-interface); }
+.ss-html-property-rows { display: grid; gap: 8px; margin-bottom: 8px; }
+.ss-html-property-row > input, .ss-html-property-value { flex: 1 1 0; min-width: 0; }
+.ss-html-property-row > select { max-width: 88px; }
+.ss-html-property-value input:not([type="checkbox"]), .ss-html-property-fields textarea { width: 100%; min-width: 0; }
+.ss-html-property-value input[type="checkbox"] { margin-inline-start: 4px; }
+.ss-html-property-row button { min-width: 32px; padding: 0; }
+.ss-html-property-fields textarea { resize: vertical; }
 
 .ss-html-chapter-search { position: relative; margin-bottom: 12px; }
 .ss-html-chapter-search > span {

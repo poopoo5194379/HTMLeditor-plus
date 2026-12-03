@@ -172,12 +172,14 @@ export default class HtmlEditorPlusPlugin extends Plugin {
   private async openFile(file: TFile, fragment = "", destination?: WorkspaceLeaf): Promise<void> {
     try {
       const workspace = this.app.workspace;
-      const eState = { subpath: fragment ? "#" + fragment : "" };
       if (!isHtml(file)) {
+        let heading = fragment;
+        try { heading = decodeURIComponent(fragment); } catch { /* keep a literal Markdown heading */ }
         const leaf = destination ?? workspace.getLeaf("tab");
-        await leaf.openFile(file, { active: true, eState });
+        await leaf.openFile(file, { active: true, eState: { subpath: heading ? "#" + heading : "" } });
         return;
       }
+      const eState = { subpath: fragment ? "#" + fragment : "" };
       const existing = destination ?? workspace.getLeavesOfType(VIEW_TYPE)
         .find((leaf) => leaf.getViewState().state?.file === file.path);
       const leaf = existing ?? workspace.getLeaf("tab");

@@ -166,3 +166,26 @@ test("format-aware rename and source moves rewrite only the intended href values
   assert.deepEqual(localDocumentLink("../../Targets/B%20%26%20%E4%B8%AD%E6%96%87%27s.html#part%2Dtwo", "New/Deep/A.html"),
     { path: renamed, fragment: "part%2Dtwo" });
 });
+
+test("HTML extraction preserves inline Chinese and gives duplicate headings distinct anchors", async () => {
+  const { readHtmlKnowledge, addHeadingAnchors } = await loadModule("src/html-knowledge.ts");
+  const source = '<h1>教程</h1><h2>练习</h2><p>前一段</p><h3>小节</h3><p>行内<strong>连续</strong>文本</p>'
+    + '<h2>练习</h2><p>最后一段</p><script>ignored</script>';
+  const info = readHtmlKnowledge(source);
+  assert.deepEqual(info.anchors.filter(({ label }) => label === "练习").map(({ id }) => id), ["he-section-练习", "he-section-练习-2"]);
+  assert.equal(info.sections.find(({ id }) => id === "he-section-小节").text, "小节 行内连续文本");
+  assert.equal(info.sections.find(({ id }) => id === "he-section-小节").title, "教程 / 练习 / 小节");
+  assert.doesNotMatch(info.text, /ignored/);
+  const saved = addHeadingAnchors(source, "he-section-练习-2");
+  assert.equal(saved, source.replace("<h2>练习</h2><p>最后", '<h2 id="he-section-练习-2">练习</h2><p>最后'));
+  assert.deepEqual(readHtmlKnowledge(saved).anchors.map(({ id }) => id), info.anchors.map(({ id }) => id));
+});
+
+test("moving an HTML document rebases srcset candidates and leaves query and density descriptors intact", async () => {
+  const { rewriteHtmlLinks, makeDocumentHref } = await loadModule("src/html-knowledge.ts");
+  const source = '<img src="art.svg" srcset="data:image/png;base64,aGVsbG8= 1x, art.svg?x=1&amp;y=2 2x">';
+  const before = new Set(["Old/art.svg"]);
+  assert.equal(rewriteHtmlLinks(source, "Old/Page.html", "New/Page.html", new Map(), before),
+    '<img src="../Old/art.svg" srcset="data:image/png;base64,aGVsbG8= 1x, ../Old/art.svg?x=1&amp;y=2 2x">');
+  assert.equal(makeDocumentHref("Old/Page.html", "Old/Page.html", "chapter", "assets/"), "../Page.html#chapter");
+});

@@ -3,9 +3,11 @@ import { parseHTML } from "linkedom";
 import { applyCommandToHtml } from "./core/domain/document/html-document";
 import { injectChartOverrideBootstrap } from "./chart-override-bootstrap";
 import { newNodeId } from "./core/shared/ids";
+import { addHeadingAnchors } from "./html-knowledge";
 import type { CommandPayload } from "./core/domain/commands/schema";
 
 function prepareDocument(source: string): string {
+  source = addHeadingAnchors(source);
   // Normalize fragments and documents with omitted head/body, without running scripts.
   // Use parse5 only when the existing document does not already have explicit structure.
   const original = parseHTML(source).document;

@@ -1,8 +1,9 @@
 import { Component, TFile, type TAbstractFile, type Vault } from "obsidian";
 import { isHtmlPath, linkAfterMove, readHtmlKnowledge, rewriteHtmlLinks } from "./html-knowledge";
 
-type Entry = ReturnType<typeof readHtmlKnowledge> & { searchableBody: string; searchableProperties: string; searchableSections: string[] };
-export interface SearchResult { file: TFile; title: string; tags: string[]; anchor?: string; excerpt?: string }
+type Entry = ReturnType<typeof readHtmlKnowledge> & { path: string; mtime: number; size: number;
+  searchableBody: string; searchableProperties: string; searchableSections: Array<{ body: string; title: string }> };
+export interface SearchResult { file: TFile; title: string; tags: string[]; anchor?: string; excerpt?: string; chapter?: string }
 
 export class HtmlKnowledgeIndex extends Component {
   private readonly entries = new Map<TFile, Entry>();
@@ -43,12 +44,19 @@ export class HtmlKnowledgeIndex extends Component {
       if (!tags.every((tag) => indexedTags.some((candidate) => candidate === tag || candidate.startsWith(tag + "/")) || !tag)) continue;
       const header = `${file.path.toLowerCase()} ${entry.searchableProperties}`;
       if (!words.every((word) => header.includes(word) || entry.searchableBody.includes(word))) continue;
-      const sectionIndex = words.length ? entry.searchableSections.findIndex((text) => words.every((word) => text.includes(word))) : -1;
+      let sectionIndex = -1;
+      let best = 0;
+      for (let index = 0; index < entry.searchableSections.length && words.length; index++) {
+        const match = entry.searchableSections[index]!;
+        const score = words.reduce((sum, word) => sum + (match.body.includes(word) ? 2 : match.title.includes(word) ? 1 : 0), 0);
+        if (score > best) { sectionIndex = index; best = score; }
+        if (best === words.length * 2) break;
+      }
       const section = entry.sections[sectionIndex];
       const matchedText = section?.text ?? entry.text;
-      const excerptStart = Math.max(0, (entry.searchableSections[sectionIndex] ?? entry.searchableBody).indexOf(words[0] ?? "") - 35);
+      const excerptStart = Math.max(0, (entry.searchableSections[sectionIndex]?.body ?? entry.searchableBody).indexOf(words[0] ?? "") - 35);
       results.push({ score: words.filter((word) => header.includes(word)).length,
-        result: { file, title, tags: entry.tags, anchor: section?.id,
+        result: { file, title, tags: entry.tags, anchor: section?.id, chapter: section?.title,
           excerpt: words.length ? matchedText.slice(excerptStart, excerptStart + 110) : undefined } });
     }
     return results.sort((a, b) => b.score - a.score || a.result.file.path.localeCompare(b.result.file.path)).map(({ result }) => result);
@@ -70,12 +78,14 @@ export class HtmlKnowledgeIndex extends Component {
       return;
     }
     try {
-      const html = await this.vault.cachedRead(file);
-      if (this.active && this.vault.getFileByPath(file.path) === file) {
+      const path = file.path;
+      const { mtime, size } = file.stat;
+      const html = await this.vault.read(file);
+      if (this.active && file.path === path && this.vault.getFileByPath(path) === file && file.stat.mtime === mtime && file.stat.size === size) {
         const entry = readHtmlKnowledge(html);
-        this.entries.set(file, { ...entry, searchableBody: entry.text.toLowerCase(),
+        this.entries.set(file, { ...entry, path, mtime, size, searchableBody: entry.text.toLowerCase(),
           searchableProperties: `${entry.title} ${JSON.stringify(entry.properties)}`.toLowerCase(),
-          searchableSections: entry.sections.map(({ text }) => text.toLowerCase()) });
+          searchableSections: entry.sections.map(({ text, title }) => ({ body: text.toLowerCase(), title: title.toLowerCase() })) });
       }
     } catch (error) {
       this.entries.delete(file);
@@ -93,6 +103,7 @@ export class HtmlKnowledgeIndex extends Component {
     const priorPaths = new Map<TFile, string>();
     const newPaths = new Map<TFile, string>();
     const moved = new Map<string, string>();
+    if (!(file instanceof TFile)) moved.set(oldPath, path);
     for (const item of files) {
       const next = item.path;
       const previous = item === file ? oldPath : !(file instanceof TFile) && next.startsWith(path + "/")
@@ -112,12 +123,13 @@ export class HtmlKnowledgeIndex extends Component {
           continue;
         }
         const indexed = this.entries.get(item);
-        const needsCheck = previousPath !== currentPath || !indexed || indexed.links.some(({ href }) =>
+        const needsCheck = previousPath !== currentPath || !indexed || indexed.path !== previousPath || indexed.base ||
+          indexed.size !== item.stat.size || indexed.mtime !== item.stat.mtime || indexed.links.some(({ href }) =>
           linkAfterMove(href, previousPath, currentPath, moved, knownBefore));
         if (!needsCheck || this.vault.getFileByPath(item.path) !== item) continue;
         try {
           const rewrite = (html: string): string => rewriteHtmlLinks(html, previousPath, currentPath, moved, knownBefore);
-          const original = await this.vault.cachedRead(item);
+          const original = await this.vault.read(item);
           const updated = rewrite(original);
           // Rebase onto the latest bytes under the Vault write lock.
           if (this.active && updated !== original && this.vault.getFileByPath(item.path) === item) {

@@ -1,7 +1,8 @@
-import { Modal, Notice, setIcon, SuggestModal, type App } from "obsidian";
+import { FuzzySuggestModal, Modal, Notice, setIcon, SuggestModal, type App, type TFile } from "obsidian";
 import type { Translate } from "./i18n";
-import { parseProperties, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
+import { isHtmlPath, readHtmlKnowledge, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
 import type { HtmlKnowledgeIndex, SearchResult } from "./knowledge-index";
+import { PropertyFields } from "./property-fields";
 
 export class PropertiesModal extends Modal {
   constructor(app: App, private readonly t: Translate, private readonly properties: HtmlProperties,
@@ -15,7 +16,6 @@ export class PropertiesModal extends Modal {
     const tagsText = Array.isArray(tags) ? tags.filter((tag) => typeof tag === "string").join(", ") : typeof tags === "string" ? tags : "";
     let nextTitle = titleText;
     let nextTags = tagsText;
-    let nextCustom = JSON.stringify(custom, null, 2);
     const fields = this.contentEl.createDiv({ cls: "ss-html-modal-fields" });
     const titleField = fields.createEl("label", { cls: "ss-html-field" });
     titleField.createSpan({ text: this.t("标题") });
@@ -28,21 +28,14 @@ export class PropertiesModal extends Modal {
     tagsInput.addEventListener("input", () => { nextTags = tagsInput.value; });
     tagsField.createSpan({ text: this.t("用逗号分隔标签，可以使用斜杠建立层级。"), cls: "ss-html-field-help" });
 
-    const label = fields.createEl("label", { cls: "ss-html-field" });
-    label.createSpan({ text: this.t("自定义属性（JSON）") });
-    const input = label.createEl("textarea", { attr: { rows: "6", spellcheck: "false" } });
-    input.value = nextCustom;
-    input.addEventListener("input", () => { nextCustom = input.value; });
+    const properties = new PropertyFields(fields, this.t, custom);
     const actions = this.contentEl.createDiv({ cls: "ss-html-data-footer" });
     const cancel = actions.createEl("button", { text: this.t("取消") });
     cancel.addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: this.t("保存属性"), cls: "mod-cta" });
     save.addEventListener("click", async () => {
-      const result = parseProperties(nextCustom);
-      if (!result || Object.hasOwn(result, "title") || Object.hasOwn(result, "tags")) {
-        new Notice(this.t("自定义属性请输入 JSON 对象。标题和标签在上方填写。"));
-        return;
-      }
+      const result = properties.value();
+      if (!result) return;
       if (nextTitle !== titleText) {
         if (nextTitle.trim()) result.title = nextTitle.trim();
       } else if (Object.hasOwn(this.properties, "title")) result.title = title;
@@ -74,6 +67,7 @@ export class HtmlSearchModal extends SuggestModal<SearchResult> {
     const body = el.createDiv({ cls: "ss-html-search-body" });
     body.createDiv({ text: result.title, cls: "ss-html-search-title" });
     body.createDiv({ text: result.file.path, cls: "ss-html-search-detail" });
+    if (result.chapter) body.createDiv({ text: result.chapter, cls: "ss-html-search-detail" });
     if (result.excerpt) body.createDiv({ text: result.excerpt, cls: "ss-html-search-excerpt" });
     if (result.tags.length) {
       const tags = body.createDiv({ cls: "ss-html-search-tags" });
@@ -98,12 +92,13 @@ export class ChaptersModal extends Modal {
     const render = (): void => {
       results.empty();
       const query = filter.value.trim().toLowerCase();
-      const matched = this.anchors.filter(({ id, label }) => `${label} ${id}`.toLowerCase().includes(query));
+      const matched = this.anchors.filter(({ id, label, trail }) => `${trail ?? ""} ${label} ${id}`.toLowerCase().includes(query));
       if (!matched.length) results.createEl("li", { text: this.t("没有匹配的章节或锚点"), cls: "ss-html-chapter-empty" });
-      for (const { id, label } of matched) {
+      for (const { id, label, trail } of matched) {
         const row = results.createEl("li", { cls: "ss-html-chapter-row" });
         const item = row.createDiv({ cls: "ss-html-chapter-item" });
         item.createDiv({ text: label });
+        if (trail) item.createDiv({ text: trail, cls: "ss-html-search-detail" });
         if (label !== id) item.createEl("code", { text: "#" + id });
         const actions = row.createDiv({ cls: "ss-html-chapter-actions" });
         const open = actions.createEl("button", { text: this.t("跳转"), attr: { type: "button" } });
@@ -120,4 +115,45 @@ export class ChaptersModal extends Modal {
   }
 
   onClose(): void { this.contentEl.empty(); }
+}
+
+class LinkSectionModal extends SuggestModal<HtmlAnchor> {
+  constructor(app: App, t: Translate, private readonly sections: HtmlAnchor[], private readonly choose: (section: HtmlAnchor) => void) {
+    super(app);
+    this.setPlaceholder(t("选择链接章节"));
+  }
+  getSuggestions(query: string): HtmlAnchor[] {
+    return this.sections.filter(({ label, id, trail }) => `${trail ?? ""} ${label} ${id}`.toLowerCase().includes(query.trim().toLowerCase()));
+  }
+  renderSuggestion(item: HtmlAnchor, el: HTMLElement): void {
+    el.createDiv({ text: item.label });
+    const detail = [item.trail, item.id && "#" + item.id].filter(Boolean).join(" · ");
+    if (detail) el.createDiv({ text: detail, cls: "ss-html-search-detail" });
+  }
+  onChooseSuggestion(section: HtmlAnchor): void { this.choose(section); }
+}
+
+export class LinkFileModal extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private readonly t: Translate, private readonly choose: (file: TFile, section?: HtmlAnchor) => void,
+    private readonly current: (file: TFile) => string | undefined) {
+    super(app);
+    this.setPlaceholder(t("搜索 Markdown 或 HTML 文件"));
+  }
+  getItems(): TFile[] { return this.app.vault.getFiles().filter((file) => /\.(?:html?|md)$/i.test(file.path)); }
+  getItemText(file: TFile): string { return file.path; }
+  onChooseItem(file: TFile): void { void this.selectSections(file); }
+
+  private async selectSections(file: TFile): Promise<void> {
+    try {
+      const sections = isHtmlPath(file.path)
+        ? readHtmlKnowledge(this.current(file) ?? await this.app.vault.read(file)).anchors
+        : [...new Set(this.app.metadataCache.getFileCache(file)?.headings?.map(({ heading }) => heading) ?? [])]
+          .map((heading) => ({ id: heading, label: heading }));
+      if (!sections.length) { this.choose(file); return; }
+      new LinkSectionModal(this.app, this.t, [{ id: "", label: this.t("整个文件") }, ...sections],
+        (section) => this.choose(file, section)).open();
+    } catch (error) {
+      new Notice(this.t("无法打开 HTML：{0}", error instanceof Error ? error.message : String(error)));
+    }
+  }
 }

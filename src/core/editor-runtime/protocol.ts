@@ -160,6 +160,7 @@ export type HostToEditorMessage =
   | { source: "html-studio-host"; action: "nudge"; dx: number; dy: number }
   | { source: "html-studio-host"; action: "select-all-in-container" }
   | { source: "html-studio-host"; action: "edit-selected" }
+  | { source: "html-studio-host"; action: "insert-internal-link"; href: string }
   | { source: "html-studio-host"; action: "toggle-symbol" }
   | { source: "html-studio-host"; action: "select-next-sibling"; forward: boolean }
   | { source: "html-studio-host"; action: "format-painter-start" }

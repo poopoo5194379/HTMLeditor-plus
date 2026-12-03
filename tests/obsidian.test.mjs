@@ -102,6 +102,12 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   const frame = page.frameLocator('iframe[title="HTML 画布"]');
   const heading = frame.locator("#headline");
   await heading.waitFor({ timeout: 12_000 });
+  await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
+  await page.getByRole("button", { name: "添加属性", exact: true }).click();
+  await page.getByRole("textbox", { name: "属性名", exact: true }).fill("chartReview");
+  await page.getByRole("textbox", { name: "属性值", exact: true }).fill("pending");
+  await page.getByRole("button", { name: "保存属性", exact: true }).click();
+  await page.getByText("HTML 属性已保存", { exact: true }).first().waitFor();
   assert.equal(await heading.textContent(), "季度渠道报告");
   assert.equal(await heading.evaluate((element) => getComputedStyle(element).color), "rgb(24, 83, 113)");
   assert.equal(await frame.locator("#sample").evaluate((image) => image.naturalWidth), 24);
@@ -125,6 +131,7 @@ test("Obsidian opens, edits and saves an interactive HTML file", { timeout: 190_
   await page.keyboard.insertText("修改后的季度渠道报告");
   await page.keyboard.press("Control+s");
   await until(async () => (await readFile(join(vault, fixture), "utf8")).includes("修改后的季度渠道报告"), "save edited text");
+  assert.match(await readFile(join(vault, fixture), "utf8"), /"chartReview": "pending"/);
   await frame.locator("#echart canvas").first().click();
   const chartTitle = page.getByLabel("图表标题", { exact: true });
   await chartTitle.waitFor();
@@ -436,6 +443,7 @@ test("HTML knowledge works without AMC and preserves links through rename and fo
     await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
     await page.getByRole("textbox", { name: "标题", exact: true }).fill("Reference knowledge");
     await page.getByRole("textbox", { name: "标签", exact: true }).fill("AI/research, test");
+    await page.getByRole("button", { name: "高级 JSON", exact: true }).click();
     await page.getByRole("textbox", { name: "自定义属性（JSON）", exact: true }).fill('{"kind":"research","rating":3}');
     await page.getByRole("button", { name: "保存属性", exact: true }).click();
     await page.getByText("HTML 属性已保存", { exact: true }).first().waitFor();
@@ -556,6 +564,7 @@ test("HTML knowledge projects only properties through optional AMC", { timeout: 
     await until(() => page.evaluate(() => !window.app.metadataCache.getCache("First/Source.html")?.frontmatter), "AMC cache removed");
     await openVaultFile(page, "First/Source.html");
     await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
+    await page.getByRole("button", { name: "高级 JSON", exact: true }).click();
     assert.match(await page.getByRole("textbox", { name: "自定义属性（JSON）" }).inputValue(), /"kind": "research"/);
   }, async (vault) => {
     await prepareKnowledge(vault);
@@ -565,3 +574,135 @@ test("HTML knowledge projects only properties through optional AMC", { timeout: 
     await writeFile(join(vault, "First", "Source.html"), knowledgeSource.replace("</head>",
       '<script id="obsidian-frontmatter" type="application/json">{"kind":"research"}</script></head>'));
   }));
+
+test("release lifecycle keeps base href, local resources, and navigation aligned after queued moves", { timeout: 50_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    await openVaultFile(page, "First/Complex.html");
+    const frame = page.frameLocator('iframe[title="HTML 画布"]:visible');
+    const assertAssets = async () => {
+      await until(() => frame.locator("#local-image").evaluate((image) => {
+        const heading = getComputedStyle(document.querySelector("h1"));
+        return image.naturalWidth === 9 && image.currentSrc.startsWith("data:image/svg+xml") && globalThis.fixtureAsset === "loaded"
+          && heading.color === "rgb(12, 48, 81)" && heading.backgroundImage.includes("data:image/svg+xml");
+      }), "image, stylesheet, CSS image and script loaded");
+    };
+    await assertAssets();
+    await page.evaluate(async (id) => {
+      const { vault, fileManager } = window.app;
+      const target = vault.getFileByPath("First/Reference.html");
+      await fileManager.renameFile(target, "First/R1.html");
+      await fileManager.renameFile(target, "First/R2.html");
+      await fileManager.renameFile(target, "Targets/R2.html");
+      await fileManager.renameFile(target, "Other/R2.html");
+      await fileManager.renameFile(vault.getFolderByPath("First"), "Deep/First");
+      await fileManager.renameFile(vault.getFileByPath("Deep/First/Complex.html"), "Targets/Complex.html");
+      await window.app.plugins.getPlugin(id).knowledge.whenReady();
+    }, pluginId);
+    await until(async () => (await readFile(join(vault, "Targets", "Complex.html"), "utf8")).includes('href="../../../Other/R2.html#part-two"'), "the final href uses the final paths");
+    assert.match(await readFile(join(vault, "Targets", "Complex.html"), "utf8"), /<base href="\.\.\/Deep\/First\/assets\/"/);
+    await openVaultFile(page, "Targets/Complex.html");
+    await assertAssets();
+    await frame.locator("#local-target").click();
+    await until(() => frame.locator("#part-two").evaluate(() => location.hash === "#part-two", { timeout: 500 }), "navigation resolves against the moved base");
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    const assets = join(vault, "First", "assets");
+    await mkdir(assets);
+    await writeFile(join(assets, "art.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>');
+    await writeFile(join(assets, "page.css"), 'h1 { color: rgb(12, 48, 81); background-image: url("art.svg"); }');
+    await writeFile(join(assets, "page.js"), 'globalThis.fixtureAsset = "loaded";');
+    await writeFile(join(vault, "First", "Complex.html"), '<!doctype html><html><head><base href="./assets/">'
+      + '<link rel="stylesheet" href="page.css"><script src="page.js"></script></head><body><h1>Assets</h1>'
+      + '<img id="local-image" src="art.svg" srcset="art.svg 1x"><a id="local-target" href="../Reference.html#part-two">Target</a></body></html>');
+  }));
+
+test("release editor inserts actual chapter hrefs and edits typed HTML properties", { timeout: 65_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    await openVaultFile(page, "First/Source.html");
+    await page.getByRole("button", { name: "HTML 文件属性", exact: true }).click();
+    const modal = page.locator(".ss-html-properties-modal");
+    const add = async (key, type, value) => {
+      await modal.getByRole("button", { name: "添加属性" }).click();
+      const row = modal.locator(".ss-html-property-row").last();
+      await row.getByRole("textbox", { name: "属性名", exact: true }).fill(key);
+      await row.getByRole("combobox", { name: "属性类型", exact: true }).selectOption(type);
+      const field = row.getByLabel("属性值", { exact: true });
+      if (type === "boolean") await field.check();
+      else await field.fill(value);
+    };
+    await add("status", "text", "draft");
+    await add("rating", "number", "3.5");
+    await add("reviewed", "boolean", true);
+    await add("reviewDate", "date", "2026-12-03");
+    await add("topics", "list", "中文\nHTML");
+    await modal.getByRole("button", { name: "高级 JSON" }).click();
+    const json = modal.getByRole("textbox", { name: "自定义属性（JSON）" });
+    assert.deepEqual(JSON.parse(await json.inputValue()), { status: "draft", rating: 3.5, reviewed: true,
+      reviewDate: "2026-12-03", topics: ["中文", "HTML"] });
+    await json.fill(JSON.stringify({ ...JSON.parse(await json.inputValue()), legacy: { nested: true } }));
+    await modal.getByRole("button", { name: "返回可视化编辑" }).click();
+    await modal.getByText("在高级 JSON 中编辑", { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "保存属性", exact: true }).click();
+    await page.getByText("HTML 属性已保存", { exact: true }).first().waitFor();
+
+    await page.getByRole("button", { name: "进入编辑", exact: true }).click();
+    const frame = page.frameLocator('iframe[title="HTML 画布"]:visible');
+    const insert = async (selector, target, chapter) => {
+      const paragraph = frame.locator(selector);
+      await paragraph.click();
+      await paragraph.evaluate((element) => {
+        const range = document.createRange(); range.selectNodeContents(element);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      });
+      await page.getByRole("button", { name: "插入内部链接", exact: true }).click();
+      await page.locator(".prompt input").fill(target);
+      await page.getByText(target, { exact: true }).click();
+      await page.getByText(chapter, { exact: true }).click();
+      await paragraph.locator("a").waitFor();
+      return paragraph.locator("a");
+    };
+    const htmlLink = await insert("#add-html", "First/Reference.html", "生成章节");
+    assert.equal(await htmlLink.getAttribute("href"), "Reference.html#he-section-%E7%94%9F%E6%88%90%E7%AB%A0%E8%8A%82");
+    assert.equal(await htmlLink.locator("em").textContent(), "式");
+    const noteLink = await insert("#add-note", "Knowledge note.md", "复盘说明");
+    const noteHref = "../Knowledge%20note.md#" + encodeURIComponent("复盘说明");
+    assert.equal(await noteLink.getAttribute("href"), noteHref);
+    await page.getByRole("button", { name: "撤销", exact: true }).click();
+    await until(() => frame.locator("#add-note").evaluate((paragraph) => !paragraph.querySelector("a"), { timeout: 500 }), "undo removes the inserted link");
+    await page.getByRole("button", { name: "重做", exact: true }).click();
+    assert.equal(await frame.locator("#add-note a").getAttribute("href"), noteHref);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await until(async () => (await readFile(join(vault, "First", "Source.html"), "utf8")).includes(`href="${noteHref}"`), "link and properties persisted");
+    assert.match(await readFile(join(vault, "First", "Reference.html"), "utf8"), /<h2 id="he-section-生成章节">/);
+    const saved = await readFile(join(vault, "First", "Source.html"), "utf8");
+    assert.match(saved, /"reviewDate": "2026-12-03"/);
+    assert.match(saved, /"nested": true/);
+    await page.getByRole("button", { name: "返回预览", exact: true }).click();
+    await frame.locator("#add-html a").click();
+    await until(() => frame.locator('[id="he-section-生成章节"]').evaluate(() => decodeURIComponent(location.hash) === "#he-section-生成章节", { timeout: 500 }), "inserted HTML link opens the target chapter");
+    await openVaultFile(page, "First/Source.html");
+    await frame.locator("#add-note a").click();
+    await until(() => page.evaluate(() => window.app.workspace.getActiveFile()?.name === "Knowledge note.md"
+      && window.app.workspace.activeLeaf.getEphemeralState().cursor?.from.line === 4), "inserted Markdown link opens the target heading");
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    await writeFile(join(vault, "First", "Source.html"), '<!doctype html><html><head></head><body><p id="add-html">格<em>式</em>文字</p><p id="add-note">另一个链接</p></body></html>');
+    await writeFile(join(vault, "First", "Reference.html"), '<!doctype html><html><head></head><body><h2>生成章节</h2></body></html>');
+    await writeFile(join(vault, "Knowledge note.md"), knowledgeNote.replace("# Notes", "# 复盘说明"));
+  }));
+
+const longCourse = '<!DOCTYPE html><html><head><title>长文验收教材</title></head><body><h1>完整课程</h1>'
+  + Array.from({ length: 360 }, (_, index) => `<section><h2>练习</h2><p>${index === 359 ? "课末<strong>连续</strong>文本" : "教材段落"}`
+    + ("用于检查长篇教材滚动和索引的合成文字。".repeat(49)) + "</p></section>").join("") + "</body></html>";
+
+test("release search locates inline Chinese at the far end of a long HTML course", { timeout: 45_000 },
+  (t) => withTestVault(async ({ page }) => {
+    const start = Date.now();
+    await page.evaluate((id) => { window.app.commands.executeCommandById(id + ":search-html-content"); }, pluginId);
+    await page.locator(".prompt input").fill("课末连续文本");
+    await page.getByText("长文验收教材", { exact: true }).click();
+    const frame = page.frameLocator('iframe[title="HTML 画布"]:visible');
+    await until(() => frame.locator('[id="he-section-练习-360"]').evaluate(() => decodeURIComponent(location.hash) === "#he-section-练习-360", { timeout: 1200 }), "found the final duplicate-title chapter");
+    assert.ok(await frame.locator('h2[id="he-section-练习-360"]').evaluate((heading) => heading.getBoundingClientRect().top < innerHeight));
+    t.diagnostic(`360 chapters; ${Buffer.byteLength(longCourse)} source bytes; search and navigation ${Date.now() - start} ms`);
+  }, async (vault) => { await writeFile(join(vault, "Course.html"), longCourse); }));
