@@ -13,14 +13,15 @@ export class DataGridModal extends Modal {
 
   onOpen(): void {
     this.setTitle(this.title);
-    this.modalEl.addClass("ss-html-data-modal");
+    this.modalEl.addClass("ss-html-ui-modal", "ss-html-data-modal");
     const scroller = this.contentEl.createDiv({ cls: "ss-html-data-scroll" });
     const table = scroller.createEl("table", { cls: "ss-html-data-grid", attr: { "aria-label": this.title } });
     const body = table.createEl("tbody");
     const slots: Array<Array<HTMLTextAreaElement | null | undefined>> = [];
     const inputs = new Map<string, { control: HTMLTextAreaElement; initial: string }>();
     for (const [rowIndex, cells] of this.rows.entries()) {
-      const tr = body.createEl("tr");
+      const pinnedHeader = rowIndex === 0 && cells.length > 0 && cells.every((cell) => cell.header && (cell.rowSpan ?? 1) === 1);
+      const tr = body.createEl("tr", { cls: pinnedHeader ? "ss-html-grid-heading" : undefined });
       const row = slots[rowIndex] ?? (slots[rowIndex] = []);
       let column = 0;
       for (const cell of cells) {

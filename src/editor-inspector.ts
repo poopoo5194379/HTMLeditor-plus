@@ -1,5 +1,5 @@
 import type { Message, Translate } from "./i18n";
-import { Notice, type App } from "obsidian";
+import { Notice, setIcon, type App } from "obsidian";
 import { ChartDataSchema } from "./core/domain/charts/chart-types";
 import type { HostToEditorPayload } from "./core/editor-runtime/protocol";
 import type { InspectorSelection } from "./inspector-selection";
@@ -7,6 +7,7 @@ import { DataGridModal } from "./data-grid-modal";
 import { chartGrid, patchChartGrid } from "./chart-grid";
 
 const tabs = { content: "内容", layout: "布局", style: "样式" } as const;
+const tabIcons = { content: "text", layout: "layout-grid", style: "palette" } as const;
 type Panel = keyof typeof tabs;
 
 interface InspectorActions {
@@ -46,20 +47,27 @@ export class EditorInspector {
 
   refreshLanguage(): void { this.render(); }
 
-  private render(): void {
+  private render(resetScroll = false): void {
     const root = this.root;
     const selection = this.selection;
-    const scrollTop = root.scrollTop;
+    const scrollTop = resetScroll ? 0 : root.querySelector(".ss-html-inspector-body")?.scrollTop ?? 0;
     root.empty();
-    root.createEl("h4", { text: this.t("属性"), cls: "ss-html-inspector-title" });
+    root.setAttribute("aria-label", this.t("元素属性"));
+    const header = root.createDiv({ cls: "ss-html-inspector-header" });
+    const heading = header.createDiv({ cls: "ss-html-inspector-heading" });
+    setIcon(heading.createSpan({ cls: "ss-html-inspector-icon", attr: { "aria-hidden": "true" } }), "sliders-horizontal");
+    heading.createEl("h4", { text: this.t("元素属性"), cls: "ss-html-inspector-title" });
     if (!selection?.nodeId) {
-      root.createDiv({ cls: "ss-html-selection-hint", text: this.t("在画布上选择一个元素，查看它的内容、布局和样式。") });
+      const empty = root.createDiv({ cls: "ss-html-inspector-empty" });
+      setIcon(empty.createSpan({ cls: "ss-html-empty-icon", attr: { "aria-hidden": "true" } }), "mouse-pointer-2");
+      empty.createDiv({ cls: "ss-html-empty-title", text: this.t("选择一个元素") });
+      empty.createDiv({ cls: "ss-html-selection-hint", text: this.t("在画布上选择一个元素，查看它的内容、布局和样式。") });
       return;
     }
 
-    const navigation = root.createDiv({ cls: "ss-html-inspector-nav" });
+    const navigation = header.createDiv({ cls: "ss-html-inspector-nav" });
     const name = selection.chart ? this.t("图表") : "<" + selection.tagName.toLowerCase() + ">";
-    navigation.createDiv({ cls: "ss-html-selection-name", text: selection.count > 1 ? this.t("已选择 {0} 个元素", selection.count) : name });
+    heading.createSpan({ cls: "ss-html-selection-name", text: selection.count > 1 ? this.t("已选择 {0} 个元素", selection.count) : name });
     if (selection.ancestors?.length) {
       const parents = navigation.createEl("select", { attr: { "aria-label": this.t("选择父级模块") } });
       parents.createEl("option", { text: this.t("选择父级模块"), value: "" });
@@ -74,16 +82,20 @@ export class EditorInspector {
     }
     if (selection.tableId) {
       const tableId = selection.tableId;
-      this.button(navigation, "编辑表格数据", () => this.actions.editTable(tableId));
+      const edit = this.button(navigation, "编辑表格数据", () => this.actions.editTable(tableId));
+      edit.addClass("ss-html-table-tool");
     }
 
-    const toolbar = root.createDiv({ cls: "ss-html-inspector-tabs", attr: { "aria-label": this.t("属性分类") } });
+    navigation.hidden = !navigation.childElementCount;
+    const toolbar = header.createDiv({ cls: "ss-html-inspector-tabs", attr: { role: "group", "aria-label": this.t("属性分类") } });
     for (const panel of Object.keys(tabs) as Panel[]) {
       const button = this.button(toolbar, tabs[panel], () => {
+        if (this.panel === panel) return;
         this.panel = panel;
-        this.root.scrollTop = 0;
-        this.render();
+        this.render(true);
+        this.root.querySelector<HTMLButtonElement>(".ss-html-inspector-tabs .is-active")?.focus();
       });
+      setIcon(button.createSpan({ prepend: true, cls: "ss-html-tab-icon", attr: { "aria-hidden": "true" } }), tabIcons[panel]);
       button.setAttribute("aria-pressed", String(panel === this.panel));
       if (panel === this.panel) button.addClass("is-active");
     }
@@ -94,7 +106,8 @@ export class EditorInspector {
       case "layout": this.renderLayout(body, selection); break;
       case "style": this.renderStyle(body, selection); break;
     }
-    root.scrollTop = scrollTop;
+    if (!body.childElementCount) body.createDiv({ cls: "ss-html-selection-hint", text: this.t("选择文本、图片、表格或图表以编辑内容。") });
+    body.scrollTop = scrollTop;
   }
 
   private renderContent(parent: HTMLElement, selection: InspectorSelection): void {
@@ -191,9 +204,10 @@ export class EditorInspector {
     ]));
     apply.disabled = !positioned;
 
-    const nudges = position.createDiv({ cls: "ss-html-action-row" });
-    for (const [name, dx, dy] of [["左移", -10, 0], ["上移", 0, -10], ["下移", 0, 10], ["右移", 10, 0]] as const) {
-      this.button(nudges, name, () => this.actions.send({ action: "nudge", dx, dy })).disabled = !selection.freeMovement;
+    const nudges = position.createDiv({ cls: "ss-html-action-row ss-html-icon-group" });
+    for (const [name, dx, dy, icon] of [["左移", -10, 0, "arrow-left"], ["上移", 0, -10, "arrow-up"],
+      ["下移", 0, 10, "arrow-down"], ["右移", 10, 0, "arrow-right"]] as const) {
+      this.iconButton(nudges, name, icon, () => this.actions.send({ action: "nudge", dx, dy })).disabled = !selection.freeMovement;
     }
     const stack = this.group(parent, "叠放");
     const current = this.field(stack, "层级", String(selection.zIndex ?? 0), "number");
@@ -202,17 +216,18 @@ export class EditorInspector {
         this.styles([["z-index", current.value]]);
       }
     });
-    for (const [label, delta] of [["上移一层", 1], ["下移一层", -1]] as const) {
-      this.button(stack, label, () => this.actions.send({ action: "adjust-zindex", delta }));
+    const order = stack.createDiv({ cls: "ss-html-action-row ss-html-icon-group" });
+    for (const [label, delta, icon] of [["上移一层", 1, "chevron-up"], ["下移一层", -1, "chevron-down"]] as const) {
+      this.iconButton(order, label, icon, () => this.actions.send({ action: "adjust-zindex", delta }));
     }
 
     const alignment = this.group(parent, "多选对齐");
-    const row = alignment.createDiv({ cls: "ss-html-action-row" });
-    for (const [label, value] of [
-      ["左边缘", "left"], ["水平中", "center"], ["右边缘", "right"],
-      ["上边缘", "top"], ["垂直中", "middle"], ["下边缘", "bottom"]
+    const row = alignment.createDiv({ cls: "ss-html-action-row ss-html-icon-group" });
+    for (const [label, value, icon] of [
+      ["左边缘", "left", "align-horizontal-justify-start"], ["水平中", "center", "align-horizontal-justify-center"], ["右边缘", "right", "align-horizontal-justify-end"],
+      ["上边缘", "top", "align-vertical-justify-start"], ["垂直中", "middle", "align-vertical-justify-center"], ["下边缘", "bottom", "align-vertical-justify-end"]
     ] as const) {
-      this.button(row, label, () => this.actions.send({ action: "align", alignment: value })).disabled = selection.count < 2;
+      this.iconButton(row, label, icon, () => this.actions.send({ action: "align", alignment: value })).disabled = selection.count < 2;
     }
   }
 
@@ -226,7 +241,9 @@ export class EditorInspector {
     const color = this.field(fields, "字体颜色", colorHex(range?.foreColor || appearance?.color, "#000000"), "color");
     const font = this.field(text, "字体", appearance?.fontFamily ?? "");
     const lineHeight = this.field(text, "行高", appearance?.lineHeight ?? "");
-    this.button(text, "应用文字样式", () => {
+    const typographyActions = text.createDiv({ cls: "ss-html-action-row ss-html-typography-actions" });
+    const commandRow = typographyActions.createDiv({ cls: "ss-html-action-row" });
+    this.button(typographyActions, "应用文字样式", () => {
       const fontSize = this.changedPixels(size, 1);
       const nextColor = color.value !== color.defaultValue ? color.value : undefined;
       if (range) {
@@ -238,13 +255,12 @@ export class EditorInspector {
         ["font-family", this.changedCss(font, "font-family")], ["line-height", this.changedCss(lineHeight, "line-height")]
       ]);
     });
-    const format = text.createDiv({ cls: "ss-html-action-row" });
     for (const [label, property, value, active] of [
       ["加粗", "font-weight", "bold", range?.bold ?? Number(appearance?.fontWeight) >= 600],
       ["斜体", "font-style", "italic", range?.italic ?? appearance?.fontStyle === "italic"],
       ["下划线", "text-decoration", "underline", range?.underline ?? appearance?.textDecoration.includes("underline")]
     ] as const) {
-      const button = this.button(format, label, () => {
+      const button = this.iconButton(commandRow, label, value, () => {
         if (range) this.actions.send({ action: "text-style", property, value });
         else this.styles([[property, active ? (property === "text-decoration" ? "none" : "normal") : value]]);
       });
@@ -253,9 +269,9 @@ export class EditorInspector {
     }
 
     const alignment = this.group(parent, "文字对齐");
-    const actions = alignment.createDiv({ cls: "ss-html-action-row" });
+    const actions = alignment.createDiv({ cls: "ss-html-action-row ss-html-icon-group" });
     for (const [label, value] of [["左对齐", "left"], ["居中", "center"], ["右对齐", "right"]] as const) {
-      const button = this.button(actions, label, () => this.styles([["text-align", value]]));
+      const button = this.iconButton(actions, label, "align-" + value, () => this.styles([["text-align", value]]));
       button.setAttribute("aria-pressed", String(selection.textAlign === value));
     }
 
@@ -297,11 +313,27 @@ export class EditorInspector {
 
   private field(parent: HTMLElement, title: Message, value: string, type = "text"): HTMLInputElement {
     const label = parent.createEl("label", { cls: "ss-html-field", text: this.t(title) });
-    return label.createEl("input", { attr: { type, value, ...(type === "number" ? { step: "any" } : {}) } });
+    const container = type === "color" ? label.createDiv({ cls: "ss-html-color-field" }) : label;
+    const input = container.createEl("input", { attr: {
+      type, value, "aria-label": this.t(title), ...(type === "number" ? { step: "any" } : {})
+    } });
+    if (type === "color") {
+      const output = container.createSpan({ text: input.value, attr: { "aria-hidden": "true" } });
+      input.addEventListener("input", () => output.setText(input.value));
+    }
+    return input;
   }
 
   private button(parent: HTMLElement, title: Message, action: () => void): HTMLButtonElement {
     const button = parent.createEl("button", { text: this.t(title), attr: { type: "button" } });
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  private iconButton(parent: HTMLElement, title: Message, icon: string, action: () => void): HTMLButtonElement {
+    const label = this.t(title);
+    const button = parent.createEl("button", { cls: "ss-html-icon-only", attr: { type: "button", "aria-label": label, title: label } });
+    setIcon(button, icon);
     button.addEventListener("click", action);
     return button;
   }

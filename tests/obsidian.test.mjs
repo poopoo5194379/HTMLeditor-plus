@@ -500,6 +500,41 @@ test("HTML knowledge works without AMC and preserves links through rename and fo
   }, prepareKnowledge));
 
 const amcAssets = process.env.HTML_EDITOR_PLUS_TEST_AMC;
+
+test("Obsidian workbench keeps canvas controls available in wide and compact panes", { timeout: 35_000 },
+  () => withTestVault(async ({ page }) => {
+    await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });
+    await page.setViewportSize({ width: 1450, height: 900 });
+    await openVaultFile(page, fixture);
+    const workbench = page.locator(".ss-html-editor");
+    const canvas = workbench.locator(".ss-html-canvas");
+    const inspector = workbench.locator(".ss-html-inspector");
+    const save = workbench.getByRole("button", { name: "保存", exact: true });
+    assert.equal(await save.isVisible(), false);
+    await workbench.getByRole("button", { name: "进入编辑", exact: true }).click();
+    await inspector.waitFor();
+    assert.equal(await save.isVisible(), true);
+    const wide = await canvas.boundingBox();
+    assert.ok((await inspector.boundingBox()).x > wide.x);
+    await workbench.getByRole("button", { name: "收起元素属性", exact: true }).click();
+    assert.equal(await inspector.isVisible(), false);
+    assert.ok((await canvas.boundingBox()).width > wide.width);
+    await workbench.getByRole("button", { name: "展开元素属性", exact: true }).click();
+    await page.setViewportSize({ width: 650, height: 850 });
+    const narrowCanvas = await canvas.boundingBox();
+    const narrowInspector = await inspector.boundingBox();
+    assert.ok(narrowInspector.y >= narrowCanvas.y + narrowCanvas.height);
+    assert.ok(await workbench.locator(".ss-html-toolbar").evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth));
+    assert.equal(await workbench.getByRole("button", { name: "HTML 文件属性", exact: true }).isVisible(), true);
+    assert.equal(await save.isVisible(), true);
+    const frame = page.frameLocator('iframe[title="HTML 画布"]');
+    await frame.locator("#data-table strong").click();
+    await workbench.getByRole("button", { name: "编辑表格数据", exact: true }).click();
+    const header = page.locator(".ss-html-grid-heading th").first();
+    assert.equal(await header.evaluate((element) => getComputedStyle(element).position), "sticky");
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+  }));
+
 test("HTML knowledge projects only properties through optional AMC", { timeout: 45_000, skip: !amcAssets },
   () => withTestVault(async ({ page, vault }) => {
     await page.evaluate(async () => { await window.app.plugins.enablePluginAndSave("advanced-metadata-cache"); });

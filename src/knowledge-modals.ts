@@ -1,4 +1,4 @@
-import { Modal, Notice, Setting, SuggestModal, type App } from "obsidian";
+import { Modal, Notice, setIcon, SuggestModal, type App } from "obsidian";
 import type { Translate } from "./i18n";
 import { parseProperties, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
 import type { HtmlKnowledgeIndex, SearchResult } from "./knowledge-index";
@@ -9,22 +9,26 @@ export class PropertiesModal extends Modal {
 
   onOpen(): void {
     this.setTitle(this.t("HTML 文件属性"));
+    this.modalEl.addClass("ss-html-ui-modal", "ss-html-properties-modal");
     const { title, tags, ...custom } = this.properties;
     const titleText = typeof title === "string" ? title : "";
     const tagsText = Array.isArray(tags) ? tags.filter((tag) => typeof tag === "string").join(", ") : typeof tags === "string" ? tags : "";
     let nextTitle = titleText;
     let nextTags = tagsText;
     let nextCustom = JSON.stringify(custom, null, 2);
-    new Setting(this.contentEl).setName(this.t("标题")).addText((input) => {
-      input.setValue(titleText).onChange((value) => { nextTitle = value; });
-      input.inputEl.setAttribute("aria-label", this.t("标题"));
-    });
-    new Setting(this.contentEl).setName(this.t("标签")).setDesc(this.t("用逗号分隔标签，可以使用斜杠建立层级。"))
-      .addText((input) => {
-        input.setValue(tagsText).onChange((value) => { nextTags = value; });
-        input.inputEl.setAttribute("aria-label", this.t("标签"));
-      });
-    const label = this.contentEl.createEl("label", { cls: "ss-html-field" });
+    const fields = this.contentEl.createDiv({ cls: "ss-html-modal-fields" });
+    const titleField = fields.createEl("label", { cls: "ss-html-field" });
+    titleField.createSpan({ text: this.t("标题") });
+    const titleInput = titleField.createEl("input", { type: "text", value: titleText });
+    titleInput.addEventListener("input", () => { nextTitle = titleInput.value; });
+
+    const tagsField = fields.createEl("label", { cls: "ss-html-field" });
+    tagsField.createSpan({ text: this.t("标签") });
+    const tagsInput = tagsField.createEl("input", { type: "text", value: tagsText, attr: { "aria-label": this.t("标签") } });
+    tagsInput.addEventListener("input", () => { nextTags = tagsInput.value; });
+    tagsField.createSpan({ text: this.t("用逗号分隔标签，可以使用斜杠建立层级。"), cls: "ss-html-field-help" });
+
+    const label = fields.createEl("label", { cls: "ss-html-field" });
     label.createSpan({ text: this.t("自定义属性（JSON）") });
     const input = label.createEl("textarea", { attr: { rows: "6", spellcheck: "false" } });
     input.value = nextCustom;
@@ -65,9 +69,16 @@ export class HtmlSearchModal extends SuggestModal<SearchResult> {
 
   getSuggestions(query: string): SearchResult[] { return this.index.search(query); }
   renderSuggestion(result: SearchResult, el: HTMLElement): void {
-    el.createDiv({ text: result.title });
-    el.createDiv({ text: [result.file.path, ...result.tags.map((tag) => "#" + tag)].join(" · "), cls: "ss-html-search-detail" });
-    if (result.excerpt) el.createDiv({ text: result.excerpt, cls: "ss-html-search-detail" });
+    el.addClass("ss-html-search-result");
+    setIcon(el.createSpan({ cls: "ss-html-search-icon", attr: { "aria-hidden": "true" } }), result.anchor ? "hash" : "file-code");
+    const body = el.createDiv({ cls: "ss-html-search-body" });
+    body.createDiv({ text: result.title, cls: "ss-html-search-title" });
+    body.createDiv({ text: result.file.path, cls: "ss-html-search-detail" });
+    if (result.excerpt) body.createDiv({ text: result.excerpt, cls: "ss-html-search-excerpt" });
+    if (result.tags.length) {
+      const tags = body.createDiv({ cls: "ss-html-search-tags" });
+      for (const tag of result.tags) tags.createSpan({ text: "#" + tag });
+    }
   }
   onChooseSuggestion(result: SearchResult): void { this.openResult(result); }
 }
@@ -78,18 +89,29 @@ export class ChaptersModal extends Modal {
 
   onOpen(): void {
     this.setTitle(this.t("HTML 章节"));
-    const filter = this.contentEl.createEl("input", { type: "search", placeholder: this.t("查找章节或锚点"),
+    this.modalEl.addClass("ss-html-ui-modal", "ss-html-chapters-modal");
+    const search = this.contentEl.createDiv({ cls: "ss-html-chapter-search" });
+    setIcon(search.createSpan({ attr: { "aria-hidden": "true" } }), "search");
+    const filter = search.createEl("input", { type: "search", placeholder: this.t("查找章节或锚点"),
       attr: { "aria-label": this.t("查找章节或锚点") } });
-    const results = this.contentEl.createDiv({ cls: "ss-html-data-scroll" });
+    const results = this.contentEl.createEl("ul", { cls: "ss-html-chapter-list" });
     const render = (): void => {
       results.empty();
       const query = filter.value.trim().toLowerCase();
       const matched = this.anchors.filter(({ id, label }) => `${label} ${id}`.toLowerCase().includes(query));
-      if (!matched.length) results.createDiv({ text: this.t("没有匹配的章节或锚点"), cls: "ss-html-search-detail" });
+      if (!matched.length) results.createEl("li", { text: this.t("没有匹配的章节或锚点"), cls: "ss-html-chapter-empty" });
       for (const { id, label } of matched) {
-        new Setting(results).setName(label).setDesc(label === id ? "" : "#" + id)
-          .addButton((button) => button.setButtonText(this.t("跳转")).onClick(() => { this.close(); this.openChapter(id); }))
-          .addButton((button) => button.setButtonText(this.t("复制章节链接")).onClick(() => this.copyChapter(id)));
+        const row = results.createEl("li", { cls: "ss-html-chapter-row" });
+        const item = row.createDiv({ cls: "ss-html-chapter-item" });
+        item.createDiv({ text: label });
+        if (label !== id) item.createEl("code", { text: "#" + id });
+        const actions = row.createDiv({ cls: "ss-html-chapter-actions" });
+        const open = actions.createEl("button", { text: this.t("跳转"), attr: { type: "button" } });
+        open.addEventListener("click", () => { this.close(); this.openChapter(id); });
+        const name = this.t("复制章节链接");
+        const copy = actions.createEl("button", { cls: "ss-html-icon-only", attr: { type: "button", "aria-label": name, title: name } });
+        setIcon(copy, "copy");
+        copy.addEventListener("click", () => this.copyChapter(id));
       }
     };
     filter.addEventListener("input", render);

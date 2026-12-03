@@ -1,5 +1,5 @@
 import { languageOptions, translateRuntimeNotice, type InterfaceLanguage, type LanguagePreference, type Message, type Translate } from "./i18n";
-import { EditableFileView, Notice, TFile, type WorkspaceLeaf } from "obsidian";
+import { EditableFileView, Notice, Platform, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import { CommandPayloadSchema } from "./core/domain/commands/schema";
 import type {
   EditorToHostMessage, HostToEditorPayload
@@ -61,6 +61,12 @@ export class HtmlEditorView extends EditableFileView {
   private copyButton!: HTMLButtonElement;
   private propertiesButton!: HTMLButtonElement;
   private chaptersButton!: HTMLButtonElement;
+  private inspectorButton!: HTMLButtonElement;
+  private historyGroup!: HTMLElement;
+  private fileTitle!: HTMLElement;
+  private filePath!: HTMLElement;
+  private shortcut!: HTMLElement;
+  private inspectorCollapsed = false;
   private languageControl!: HTMLSelectElement;
   private languageLabel!: HTMLElement;
   private currentMessage = () => "";
@@ -107,17 +113,23 @@ export class HtmlEditorView extends EditableFileView {
       if (file === this.activeFile) void this.checkDisk();
     }));
     const toolbar = this.contentEl.createDiv({ cls: "ss-html-toolbar" });
-    this.modeButton = this.button(toolbar, "进入编辑", () => this.toggleMode());
-    this.undoButton = this.button(toolbar, "撤销", () => this.step(false));
-    this.redoButton = this.button(toolbar, "重做", () => this.step(true));
-    this.saveButton = this.button(toolbar, "保存", () => this.save(), "mod-cta");
-    this.reloadButton = this.button(toolbar, "读取磁盘版本", () => this.reload());
-    this.copyButton = this.button(toolbar, "另存编辑副本", () => this.saveCopy());
-    this.propertiesButton = this.button(toolbar, "HTML 文件属性", () => this.openProperties());
-    this.chaptersButton = this.button(toolbar, "HTML 章节", () => this.openChapters());
-    this.status = toolbar.createSpan({ cls: "ss-html-status", attr: { role: "status" } });
-    const languageField = toolbar.createEl("label", { cls: "ss-html-language" });
-    this.languageLabel = languageField.createSpan();
+    const identity = toolbar.createDiv({ cls: "ss-html-file" });
+    setIcon(identity.createSpan({ cls: "ss-html-file-icon", attr: { "aria-hidden": "true" } }), "file-code");
+    const filename = identity.createDiv({ cls: "ss-html-file-name" });
+    this.fileTitle = filename.createDiv({ cls: "ss-html-file-title" });
+    this.filePath = filename.createDiv({ cls: "ss-html-file-path" });
+
+    const controls = toolbar.createDiv({ cls: "ss-html-toolbar-controls" });
+    const documents = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-document-actions" });
+    this.propertiesButton = this.button(documents, "file-text", () => this.openProperties());
+    this.chaptersButton = this.button(documents, "list-tree", () => this.openChapters());
+    this.historyGroup = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-history" });
+    this.undoButton = this.button(this.historyGroup, "undo-2", () => this.step(false), "ss-html-icon-only");
+    this.redoButton = this.button(this.historyGroup, "redo-2", () => this.step(true), "ss-html-icon-only");
+
+    const languageField = controls.createEl("label", { cls: "ss-html-language" });
+    this.languageLabel = languageField.createSpan({ cls: "ss-html-language-icon", attr: { "aria-hidden": "true" } });
+    setIcon(this.languageLabel, "languages");
     this.languageControl = languageField.createEl("select", { cls: "dropdown" });
     this.refreshLanguageControl();
     this.languageControl.addEventListener("change", async () => {
@@ -130,6 +142,13 @@ export class HtmlEditorView extends EditableFileView {
         this.languageControl.disabled = false;
       }
     });
+    const primary = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-workflow" });
+    this.inspectorButton = this.button(primary, "panel-right", () => {
+      this.inspectorCollapsed = !this.inspectorCollapsed;
+      this.updateToolbar();
+    }, "ss-html-icon-only ss-html-inspector-toggle");
+    this.modeButton = this.button(primary, "pencil", () => this.toggleMode(), "ss-html-mode");
+    this.saveButton = this.button(primary, "save", () => this.save(), "mod-cta ss-html-save");
 
     const layout = this.contentEl.createDiv({ cls: "ss-html-layout" });
     this.stage = layout.createDiv({ cls: "ss-html-canvas" });
@@ -146,8 +165,14 @@ export class HtmlEditorView extends EditableFileView {
         this.send({ action: "set-attribute", name: "src", value: path });
       }
     });
-    this.message = this.contentEl.createDiv({ cls: "ss-html-message" });
     this.details = this.contentEl.createEl("details", { cls: "ss-html-details" });
+    const footer = this.contentEl.createDiv({ cls: "ss-html-footer" });
+    this.status = footer.createSpan({ cls: "ss-html-status", attr: { role: "status" } });
+    this.message = footer.createDiv({ cls: "ss-html-message", attr: { role: "status" } });
+    const footerActions = footer.createDiv({ cls: "ss-html-footer-actions" });
+    this.reloadButton = this.button(footerActions, "rotate-ccw", () => this.reload());
+    this.copyButton = this.button(footerActions, "copy", () => this.saveCopy());
+    this.shortcut = footerActions.createEl("kbd", { cls: "ss-html-shortcut", text: Platform.isMacOS ? "⌘ S" : "Ctrl + S" });
     this.inspectorPanel.setSelection(null);
     this.updateToolbar();
   }
@@ -202,10 +227,19 @@ export class HtmlEditorView extends EditableFileView {
     this.updateToolbar();
   }
 
-  private button(parent: HTMLElement, label: Message, action: () => void | Promise<void>, cls?: string): HTMLButtonElement {
-    const button = parent.createEl("button", { text: this.t(label), cls, attr: { type: "button" } });
+  private button(parent: HTMLElement, icon: string, action: () => void | Promise<void>, cls = ""): HTMLButtonElement {
+    const button = parent.createEl("button", { cls: `ss-html-chrome-button ${cls}`, attr: { type: "button" } });
+    setIcon(button.createSpan({ cls: "ss-html-button-icon", attr: { "aria-hidden": "true" } }), icon);
+    button.createSpan({ cls: "ss-html-button-label" });
     button.addEventListener("click", () => { void action(); });
     return button;
+  }
+
+  private labelButton(button: HTMLButtonElement, label: Message, shortLabel: Message = label): void {
+    const title = this.t(label);
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.querySelector(".ss-html-button-label")?.setText(this.t(shortLabel));
   }
 
   refreshLanguage(): void {
@@ -221,7 +255,8 @@ export class HtmlEditorView extends EditableFileView {
   }
 
   private refreshLanguageControl(): void {
-    this.languageLabel.setText(this.t("界面语言"));
+    this.languageLabel.title = this.t("界面语言");
+    this.languageControl.setAttribute("aria-label", this.t("界面语言"));
     this.languageControl.empty();
     for (const [value, text] of languageOptions(this.t)) {
       this.languageControl.createEl("option", { text, value });
@@ -231,19 +266,33 @@ export class HtmlEditorView extends EditableFileView {
 
   private updateToolbar(): void {
     if (!this.mounted) return;
-    this.modeButton.setText(this.t(this.reading ? "进入编辑" : "返回预览"));
-    this.undoButton.setText(this.t("撤销"));
-    this.redoButton.setText(this.t("重做"));
-    this.saveButton.setText(this.t("保存"));
-    this.reloadButton.setText(this.t("读取磁盘版本"));
-    this.copyButton.setText(this.t("另存编辑副本"));
-    this.propertiesButton.setText(this.t("HTML 文件属性"));
-    this.chaptersButton.setText(this.t("HTML 章节"));
+    const path = this.activeFile?.parent?.path;
+    this.fileTitle.setText(this.activeFile?.name ?? "HTMLeditor+");
+    this.fileTitle.title = this.activeFile?.path ?? "";
+    this.filePath.setText(path && path !== "/" ? path.replaceAll("/", " / ") : "");
+    this.filePath.hidden = !path || path === "/";
+    const mode = this.reading ? "preview" : "edit";
+    if (this.contentEl.dataset.mode !== mode) {
+      const icon = this.modeButton.querySelector<HTMLElement>(".ss-html-button-icon");
+      if (icon) setIcon(icon, this.reading ? "pencil" : "eye");
+      this.contentEl.dataset.mode = mode;
+    }
+    this.labelButton(this.modeButton, this.reading ? "进入编辑" : "返回预览");
+    this.modeButton.toggleClass("mod-cta", this.reading && !this.session?.dirty);
+    this.labelButton(this.undoButton, "撤销");
+    this.labelButton(this.redoButton, "重做");
+    this.labelButton(this.saveButton, "保存");
+    this.labelButton(this.reloadButton, "读取磁盘版本");
+    this.labelButton(this.copyButton, "另存编辑副本");
+    this.labelButton(this.propertiesButton, "HTML 文件属性", "文件属性");
+    this.labelButton(this.chaptersButton, "HTML 章节", "章节");
+    this.labelButton(this.inspectorButton, this.inspectorCollapsed ? "展开元素属性" : "收起元素属性");
+    this.inspectorButton.hidden = this.reading;
+    this.inspectorButton.setAttribute("aria-pressed", String(!this.inspectorCollapsed));
     this.propertiesButton.disabled = this.running || !this.session;
     this.chaptersButton.disabled = !this.session;
     this.modeButton.disabled = this.running || !this.session;
-    this.undoButton.hidden = this.reading;
-    this.redoButton.hidden = this.reading;
+    this.historyGroup.hidden = this.reading;
     this.undoButton.disabled = !this.session?.canUndo || this.running;
     this.redoButton.disabled = !this.session?.canRedo || this.running;
     this.saveButton.hidden = this.reading && !this.session?.dirty;
@@ -252,10 +301,12 @@ export class HtmlEditorView extends EditableFileView {
     this.copyButton.disabled = this.running;
     this.reloadButton.hidden = !this.changedOnDisk || !!this.session?.dirty;
     this.reloadButton.disabled = this.running;
+    this.status.dataset.state = this.changedOnDisk ? "conflict" : this.session?.dirty ? "dirty" : this.reading ? "preview" : "edit";
     this.status.setText(this.changedOnDisk ? this.t("磁盘文件已更新")
       : this.session?.dirty ? this.t("有未保存的更改")
       : this.session ? (this.reading ? this.t("预览") : this.ready ? this.t("编辑") : this.t("正在载入画布")) : "");
-    this.inspector.hidden = this.reading;
+    this.shortcut.hidden = this.reading || this.changedOnDisk;
+    this.inspector.hidden = this.reading || this.inspectorCollapsed;
   }
 
   private setMessage(message: () => string): void {

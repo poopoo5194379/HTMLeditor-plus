@@ -225,6 +225,7 @@ class LanguageSettings extends PluginSettingTab {
   display(): void {
     this.containerEl.empty();
     const t = this.editor.translate;
+    new Setting(this.containerEl).setName(t("界面")).setHeading();
     new Setting(this.containerEl).setName(t("界面语言")).setDesc(t("选择插件显示语言。")).addDropdown((dropdown) => {
       for (const [value, label] of languageOptions(t)) dropdown.addOption(value, label);
       dropdown.setValue(this.editor.languagePreference);
@@ -233,6 +234,7 @@ class LanguageSettings extends PluginSettingTab {
         this.display();
       });
     });
+    new Setting(this.containerEl).setName(t("文件和索引")).setHeading();
     new Setting(this.containerEl).setName(t("自动更新 HTML 链接"))
       .setDesc(t("在 Obsidian 中改名或移动文件时，更新 HTML 中指向该文件的链接。"))
       .addToggle((toggle) => toggle.setValue(this.editor.updateHtmlLinks).onChange(async (value) => {
