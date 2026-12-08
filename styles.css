@@ -64,6 +64,10 @@
   white-space: nowrap;
 }
 
+.ss-html-editor[data-mode="read"] .ss-html-toolbar { min-height: 44px; padding-block: 4px; }
+.ss-html-editor[data-mode="read"] .ss-html-file-icon { width: 28px; height: 28px; }
+.ss-html-editor[data-mode="read"] .ss-html-file-path { display: none; }
+
 .ss-html-file-title {
   font-size: var(--font-ui-medium, 14px);
   font-weight: 600;
@@ -187,6 +191,26 @@
   background: #fff;
 }
 
+.ss-html-editor[data-mode="read"] .ss-html-canvas,
+.ss-html-canvas:fullscreen {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: clip;
+}
+
+.ss-html-canvas-content { inline-size: 100%; block-size: 100%; }
+
+.ss-html-editor .ss-html-exit-fullscreen {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 22px;
+  z-index: 1;
+  min-block-size: 36px;
+  border-color: var(--ss-line);
+  background: var(--ss-panel);
+}
+
 .ss-html-canvas iframe {
   display: block;
   width: 100%;
@@ -212,6 +236,10 @@
   border-top: 1px solid var(--ss-line);
   background: var(--ss-panel);
   font-size: var(--ss-label);
+}
+
+.ss-html-editor[data-mode="read"] .ss-html-footer:not(:has(.ss-html-status:not(:empty), .ss-html-message:not([hidden]))) {
+  display: none;
 }
 
 .ss-html-status {

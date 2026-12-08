@@ -47,6 +47,7 @@ export class HtmlEditorView extends EditableFileView {
   private finishFlush: (() => void) | null = null;
   private timeout: number | undefined;
   private stage!: HTMLElement;
+  private stageContent!: HTMLElement;
   private inspector!: HTMLElement;
   private inspectorPanel!: EditorInspector;
   private restoreNodeId: string | undefined;
@@ -61,6 +62,8 @@ export class HtmlEditorView extends EditableFileView {
   private copyButton!: HTMLButtonElement;
   private propertiesButton!: HTMLButtonElement;
   private chaptersButton!: HTMLButtonElement;
+  private fullscreenButton!: HTMLButtonElement;
+  private exitFullscreenButton!: HTMLButtonElement;
   private linkButton!: HTMLButtonElement;
   private textSelected = false;
   private inspectorButton!: HTMLButtonElement;
@@ -125,6 +128,7 @@ export class HtmlEditorView extends EditableFileView {
     const documents = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-document-actions" });
     this.propertiesButton = this.button(documents, "file-text", () => this.openProperties());
     this.chaptersButton = this.button(documents, "list-tree", () => this.openChapters());
+    this.fullscreenButton = this.button(documents, "maximize", () => this.toggleFullscreen());
     this.linkButton = this.button(documents, "link", () => this.openInternalLink());
     this.linkButton.addEventListener("mousedown", (event) => event.preventDefault());
     this.historyGroup = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-history" });
@@ -156,6 +160,14 @@ export class HtmlEditorView extends EditableFileView {
 
     const layout = this.contentEl.createDiv({ cls: "ss-html-layout" });
     this.stage = layout.createDiv({ cls: "ss-html-canvas" });
+    this.exitFullscreenButton = this.button(this.stage, "minimize", () => this.toggleFullscreen(), "ss-html-exit-fullscreen");
+    this.exitFullscreenButton.hidden = true;
+    this.stageContent = this.stage.createDiv({ cls: "ss-html-canvas-content" });
+    this.registerDomEvent(this.stage, "fullscreenchange", () => {
+      const active = this.stage.ownerDocument.fullscreenElement === this.stage;
+      this.exitFullscreenButton.hidden = !active;
+      (active ? this.exitFullscreenButton : this.fullscreenButton).focus({ preventScroll: true });
+    });
     this.inspector = layout.createDiv({ cls: "ss-html-inspector" });
     this.inspectorPanel = new EditorInspector(this.app, this.inspector, this.t, {
       send: (payload) => this.send(payload),
@@ -275,13 +287,13 @@ export class HtmlEditorView extends EditableFileView {
     this.fileTitle.title = this.activeFile?.path ?? "";
     this.filePath.setText(path && path !== "/" ? path.replaceAll("/", " / ") : "");
     this.filePath.hidden = !path || path === "/";
-    const mode = this.reading ? "preview" : "edit";
+    const mode = this.reading ? "read" : "edit";
     if (this.contentEl.dataset.mode !== mode) {
       const icon = this.modeButton.querySelector<HTMLElement>(".ss-html-button-icon");
       if (icon) setIcon(icon, this.reading ? "pencil" : "eye");
       this.contentEl.dataset.mode = mode;
     }
-    this.labelButton(this.modeButton, this.reading ? "进入编辑" : "返回预览");
+    this.labelButton(this.modeButton, this.reading ? "进入编辑" : "返回阅读");
     this.modeButton.toggleClass("mod-cta", this.reading && !this.session?.dirty);
     this.labelButton(this.undoButton, "撤销");
     this.labelButton(this.redoButton, "重做");
@@ -290,6 +302,10 @@ export class HtmlEditorView extends EditableFileView {
     this.labelButton(this.copyButton, "另存编辑副本");
     this.labelButton(this.propertiesButton, "HTML 文件属性", "文件属性");
     this.labelButton(this.chaptersButton, "HTML 章节", "章节");
+    this.labelButton(this.fullscreenButton, "全屏阅读");
+    this.labelButton(this.exitFullscreenButton, "退出全屏");
+    this.fullscreenButton.hidden = !this.reading || !this.stage.ownerDocument.fullscreenEnabled;
+    this.fullscreenButton.disabled = !this.session;
     this.labelButton(this.linkButton, "插入内部链接", "内部链接");
     this.linkButton.hidden = this.reading;
     this.linkButton.disabled = !this.ready || !this.textSelected || this.running;
@@ -308,10 +324,10 @@ export class HtmlEditorView extends EditableFileView {
     this.copyButton.disabled = this.running;
     this.reloadButton.hidden = !this.changedOnDisk || !!this.session?.dirty;
     this.reloadButton.disabled = this.running;
-    this.status.dataset.state = this.changedOnDisk ? "conflict" : this.session?.dirty ? "dirty" : this.reading ? "preview" : "edit";
+    this.status.dataset.state = this.changedOnDisk ? "conflict" : this.session?.dirty ? "dirty" : mode;
     this.status.setText(this.changedOnDisk ? this.t("磁盘文件已更新")
       : this.session?.dirty ? this.t("有未保存的更改")
-      : this.session ? (this.reading ? this.t("预览") : this.ready ? this.t("编辑") : this.t("正在载入画布")) : "");
+      : this.session && !this.reading ? this.t(this.ready ? "编辑" : "正在载入画布") : "");
     this.shortcut.hidden = this.reading || this.changedOnDisk;
     this.inspector.hidden = this.reading || this.inspectorCollapsed;
   }
@@ -367,6 +383,16 @@ export class HtmlEditorView extends EditableFileView {
     if (!this.session) return;
     this.reading = !this.reading;
     await this.render();
+  }
+
+  private async toggleFullscreen(): Promise<void> {
+    const doc = this.stage.ownerDocument;
+    try {
+      if (doc.fullscreenElement === this.stage) await doc.exitFullscreen();
+      else await this.stage.requestFullscreen();
+    } catch {
+      new Notice(this.t("无法切换全屏阅读"));
+    }
   }
 
   private async step(forward: boolean): Promise<void> {
@@ -462,8 +488,8 @@ export class HtmlEditorView extends EditableFileView {
     const editing = !this.reading;
     this.closeFrame();
     this.restoreNodeId = restoreNodeId;
-    this.stage.empty();
-    const loading = this.stage.createDiv({ cls: "ss-html-loading", text: this.t("正在载入 HTML…") });
+    this.stageContent.empty();
+    const loading = this.stageContent.createDiv({ cls: "ss-html-loading", text: this.t("正在载入 HTML…") });
     this.details.empty();
     this.details.hidden = true;
     this.inspectorPanel.setSelection(null);
@@ -486,7 +512,7 @@ export class HtmlEditorView extends EditableFileView {
         frame.srcdoc = prepared.html;
       }
       this.frame = frame;
-      this.stage.appendChild(frame);
+      this.stageContent.appendChild(frame);
       loading.remove();
       if (prepared.issues.length) {
         this.details.hidden = false;
@@ -497,7 +523,7 @@ export class HtmlEditorView extends EditableFileView {
       if (editing || prepared.nestedSrcdoc) this.timeout = window.setTimeout(() => {
         if (version !== this.renderId) return;
         if (this.waitingForSource) this.setMessage(() => this.t("内嵌演示画布未能加载。"));
-        else if (editing && !this.ready) this.setMessage(() => this.t("编辑画布未就绪，可以返回预览后重试。"));
+        else if (editing && !this.ready) this.setMessage(() => this.t("编辑画布未就绪，可以返回阅读后重试。"));
       }, 8000);
     } catch (error) {
       if (version === this.renderId) {
@@ -546,7 +572,10 @@ export class HtmlEditorView extends EditableFileView {
       return;
     }
     if (source === file && !newTab) this.jumpToChapter(target.fragment);
-    else await this.openLink(file, target.fragment, newTab ? this.app.workspace.getLeaf("tab") : this.leaf);
+    else {
+      if (this.stage.ownerDocument.fullscreenElement === this.stage) await this.toggleFullscreen();
+      await this.openLink(file, target.fragment, newTab ? this.app.workspace.getLeaf("tab") : this.leaf);
+    }
   }
 
   private async openInternalLink(): Promise<void> {

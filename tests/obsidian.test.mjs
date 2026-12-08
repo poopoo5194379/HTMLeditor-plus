@@ -509,6 +509,58 @@ test("HTML knowledge works without AMC and preserves links through rename and fo
 
 const amcAssets = process.env.HTML_EDITOR_PLUS_TEST_AMC;
 
+test("HTML reading fills the pane and switches fullscreen without replacing the document", { timeout: 45_000 },
+  () => withTestVault(async ({ page }) => {
+    await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });
+    await page.setViewportSize({ width: 900, height: 720 });
+    await openVaultFile(page, "First/Source.html");
+    const workbench = page.locator(".ss-html-editor");
+    const canvas = workbench.locator(".ss-html-canvas");
+    const fullscreen = workbench.getByRole("button", { name: "全屏阅读", exact: true });
+    const exit = workbench.getByRole("button", { name: "退出全屏", exact: true });
+    const frame = page.frameLocator('iframe[title="HTML 画布"]');
+    const body = frame.locator("body");
+    await body.waitFor();
+    assert.equal(await workbench.locator(".ss-html-footer").isVisible(), false);
+    assert.equal(await canvas.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return style.borderWidth === "0px" && style.margin === "0px" && element.clientWidth === element.parentElement.clientWidth;
+    }), true);
+    assert.equal(await workbench.evaluate((element) => element.scrollHeight === element.clientHeight), true);
+
+    await body.evaluate((element) => {
+      element.dataset.fullscreenTest = "same-document";
+      window.scrollTo(0, 620);
+    });
+    assert.equal(await body.evaluate(() => window.scrollY), 620);
+    await fullscreen.press("Enter");
+    await until(() => canvas.evaluate((element) => document.fullscreenElement === element), "enters desktop fullscreen");
+    await exit.waitFor();
+    assert.equal(await exit.evaluate((button) => button === document.activeElement), true);
+    assert.equal(await canvas.evaluate((element) => element.clientWidth === window.innerWidth && element.clientHeight === window.innerHeight), true);
+    assert.equal(await body.evaluate(() => window.scrollY), 620);
+    assert.equal(await body.getAttribute("data-fullscreen-test"), "same-document");
+    await frame.locator("#jump-evidence").click();
+    await until(() => frame.locator("#evidence").evaluate(() => location.hash === "#evidence"), "same-file chapter navigation in fullscreen");
+    assert.equal(await canvas.evaluate((element) => document.fullscreenElement === element), true);
+    await exit.click();
+    await until(() => fullscreen.evaluate((button) => document.fullscreenElement === null && document.activeElement === button), "exit and restore keyboard focus");
+    assert.equal(await body.getAttribute("data-fullscreen-test"), "same-document");
+
+    await fullscreen.click();
+    await exit.waitFor();
+    await frame.locator("#target-link").click();
+    await until(() => page.evaluate(() => document.fullscreenElement === null &&
+      window.app.workspace.getActiveFile()?.path === "First/Reference.html"), "cross-file navigation returns to the workspace");
+    await until(() => frame.locator("#part-two").evaluate(() => decodeURIComponent(location.hash) === "#part-two", { timeout: 700 }),
+      "cross-file link lands on the target chapter");
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    await writeFile(join(vault, "First", "Source.html"), knowledgeSource.replace('<h2 id="evidence">',
+      '<a id="jump-evidence" href="#evidence">Jump</a><div style="height: 2000px"></div><h2 id="evidence">')
+      .replace("</body>", '<div style="height: 1200px"></div></body>'));
+  }));
+
 test("knowledge sidebar searches and links HTML and Markdown without AMC", { timeout: 35_000 },
   () => withTestVault(async ({ page }) => {
     const sidebar = page.locator(".ss-html-knowledge");
@@ -745,7 +797,7 @@ test("release editor inserts actual chapter hrefs and edits typed HTML propertie
     const saved = await readFile(join(vault, "First", "Source.html"), "utf8");
     assert.match(saved, /"reviewDate": "2026-12-03"/);
     assert.match(saved, /"nested": true/);
-    await page.getByRole("button", { name: "返回预览", exact: true }).click();
+    await page.getByRole("button", { name: "返回阅读", exact: true }).click();
     await frame.locator("#add-html a").click();
     await until(() => frame.locator('[id="he-section-生成章节"]').evaluate(() => decodeURIComponent(location.hash) === "#he-section-生成章节", { timeout: 500 }), "inserted HTML link opens the target chapter");
     await openVaultFile(page, "First/Source.html");
