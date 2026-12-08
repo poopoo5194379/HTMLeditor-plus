@@ -6,7 +6,7 @@
 
 ## 安装
 
-需要 Obsidian 桌面端 1.8.7 或更新版本。
+需要 Obsidian 桌面端 1.10.0 或更新版本。Obsidian 桌面端 1.8.7 至 1.9.x 可使用 HTMLeditor+ 0.4.0。
 
 ### 从 Obsidian 社区安装
 

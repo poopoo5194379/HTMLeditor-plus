@@ -6,7 +6,7 @@ Open, preview, and visually edit HTML files, tables, and supported charts inside
 
 ## Install
 
-Requires Obsidian Desktop 1.8.7 or later.
+Requires Obsidian Desktop 1.10.0 or later. Use HTMLeditor+ 0.4.0 with Obsidian Desktop 1.8.7 through 1.9.x.
 
 ### From the Obsidian community directory
 
