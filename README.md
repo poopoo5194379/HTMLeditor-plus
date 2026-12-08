@@ -34,7 +34,9 @@ If another plugin owns the HTML extension, use **Open in HTMLeditor+** from the 
 
 - Open **HTML file properties** to edit a title, tags, and typed properties stored inside the HTML file. Use **Advanced JSON** for nested values. Run **HTMLeditor+: Search HTML content** to search text and properties, or enter a nested tag such as `#ai/research`.
 - In edit mode, select text in a paragraph and use **Internal link** to choose an HTML file or Markdown note and a destination chapter. Use **HTML chapters** to jump to a heading or copy its link into a note. When Obsidian reports a rename or move, HTMLeditor+ updates matching HTML links. The switch is under **Settings → HTMLeditor+**.
-- To filter HTML in Bases, enable **Read HTML properties in Bases** and install [Advanced Metadata Cache](https://community.obsidian.md/plugins/advanced-metadata-cache) with its Non-Markdown module enabled. For a property named `status`, filter with `note.status == "learning"` and display it in a formula column with `if(note.status, note.status, "")`. HTML search, properties, and chapter links work without this integration.
+- Open **HTML knowledge** from the ribbon or command palette to search HTML and Markdown together, browse shared tags, and follow backlinks and outgoing links. In **Links**, choose **View graph** to explore the selected file’s neighbors. These plugin views work alongside Obsidian’s core Search, Tags, Backlinks, and Graph views.
+- On Obsidian 1.10 or later, run **Create an HTML library** to create a Base with an **HTML properties** view. Use **Edit properties** on any card to save changes directly to that HTML document.
+- Enable **Use HTML properties in Bases filters and formulas** and install [Advanced Metadata Cache](https://community.obsidian.md/plugins/advanced-metadata-cache) with its Non-Markdown module enabled. For a property named `status`, filter with `note.status == "learning"` or use `if(note.status, note.status, "")` in a formula.
 
 ## Compatibility and privacy
 

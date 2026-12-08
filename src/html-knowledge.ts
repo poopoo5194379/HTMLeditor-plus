@@ -12,7 +12,7 @@ export type HtmlProperties = Record<string, unknown>;
 export type PropertyBlock = { properties: HtmlProperties; invalid: boolean };
 type EditableSpan = { start: number; end: number };
 export type HtmlAnchor = { label: string; id: string; trail?: string; generated?: boolean };
-type Link = { href: string; range: EditableSpan };
+type Link = { href: string; range: EditableSpan; navigation?: boolean };
 
 export function isHtmlPath(path: string): boolean { return htmlExtension.test(path); }
 
@@ -185,7 +185,7 @@ export function readHtmlKnowledge(source: string) {
       for (const name of urlAttributes(node)) {
         const url = urlAt(source, node, name);
         if (!url) continue;
-        if (name !== "srcset") links.push(url);
+        if (name !== "srcset") links.push({ ...url, navigation: node.tagName === "a" || node.tagName === "area" });
         else {
           const parsed = srcsetCandidates(url.href);
           const raw = srcsetCandidates(source.slice(url.range.start, url.range.end));

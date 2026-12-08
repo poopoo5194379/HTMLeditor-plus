@@ -509,6 +509,74 @@ test("HTML knowledge works without AMC and preserves links through rename and fo
 
 const amcAssets = process.env.HTML_EDITOR_PLUS_TEST_AMC;
 
+test("knowledge sidebar searches and links HTML and Markdown without AMC", { timeout: 35_000 },
+  () => withTestVault(async ({ page }) => {
+    const sidebar = page.locator(".ss-html-knowledge");
+    await openVaultFile(page, "First/Source.html");
+    await page.evaluate((id) => window.app.commands.executeCommandById(id + ":open-knowledge"), pluginId);
+    await sidebar.getByRole("searchbox").fill("CrossFormat492");
+    await sidebar.getByRole("button", { name: /Knowledge fixture.*Evidence/ }).waitFor();
+    await sidebar.getByRole("button", { name: /Knowledge note.*Notes/ }).waitFor();
+    await sidebar.getByRole("combobox").selectOption("markdown");
+    assert.equal(await sidebar.getByRole("button", { name: /Knowledge fixture/ }).count(), 0);
+    await sidebar.getByRole("button", { name: /Knowledge note.*Notes/ }).click();
+    await until(() => page.evaluate(() => window.app.workspace.getActiveFile()?.name === "Knowledge note.md"
+      && window.app.workspace.activeLeaf.getEphemeralState().cursor?.from.line === 8), "open Markdown at matching heading");
+    await sidebar.getByRole("combobox").selectOption("all");
+    await sidebar.getByRole("button", { name: "标签", exact: true }).click();
+    await sidebar.getByRole("button", { name: "#shared 2", exact: true }).click();
+    assert.equal(await sidebar.getByRole("searchbox").inputValue(), "#shared");
+    await sidebar.getByRole("button", { name: /Knowledge fixture/ }).waitFor();
+    await sidebar.getByRole("button", { name: /Knowledge note/ }).waitFor();
+    await sidebar.getByRole("button", { name: "链接", exact: true }).click();
+    await sidebar.getByRole("heading", { name: "反向链接" }).waitFor();
+    await sidebar.getByRole("button", { name: /Source First\/Source\.html$/, exact: true }).waitFor();
+    await sidebar.getByRole("button", { name: /Source First\/Source\.html#evidence/ }).click();
+    await until(() => page.frameLocator('iframe[title="HTML 画布"]:visible').locator("#evidence")
+      .evaluate(() => location.hash === "#evidence", { timeout: 600 }), "open HTML from a Markdown outgoing link");
+    await sidebar.getByRole("button", { name: /Knowledge note Knowledge note\.md#Notes/ }).click();
+    await until(() => page.evaluate(() => window.app.workspace.getActiveFile()?.name === "Knowledge note.md"
+      && window.app.workspace.activeLeaf.getEphemeralState().cursor?.from.line === 8), "open Markdown from an HTML outgoing link");
+    await sidebar.getByRole("button", { name: "查看图谱" }).click();
+    const graph = page.locator(".ss-html-knowledge-graph");
+    await graph.locator(".ss-html-graph-current").getByText("Knowledge note.md", { exact: true }).waitFor();
+    await graph.locator(".ss-html-graph-inbound").getByRole("button", { name: /First\/Source\.html/ }).click();
+    await graph.locator(".ss-html-graph-current").getByText("First/Source.html", { exact: true }).waitFor();
+    await graph.locator(".ss-html-graph-outbound").getByRole("button", { name: /First\/Reference\.html/ }).waitFor();
+    await graph.getByRole("button", { name: "打开文件", exact: true }).click();
+    await page.frameLocator('iframe[title="HTML 画布"]:visible').locator("#evidence").waitFor();
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    await writeFile(join(vault, "First", "Source.html"), knowledgeSource.replace("</head>",
+      '<script id="obsidian-frontmatter" type="application/json">{"tags":["shared/html"],"topic":"shared-key"}</script></head>')
+      .replace("UniqueKnowledgeBody492", "CrossFormat492"));
+    await writeFile(join(vault, "Knowledge note.md"), "---\ntags: [shared/notes]\ntopic: shared-key\n---\n" + knowledgeNote + "\nCrossFormat492\n");
+  }));
+
+test("native HTML Bases view edits embedded properties without AMC", { timeout: 35_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    await page.evaluate((id) => window.app.commands.executeCommandById(id + ":create-html-library"), pluginId);
+    const bases = page.locator(".ss-html-bases-view");
+    const card = bases.locator(".ss-html-bases-entry").filter({ hasText: "First/Source.html" });
+    await card.getByText("research", { exact: true }).waitFor();
+    await card.getByRole("button", { name: "编辑属性", exact: true }).click();
+    await page.getByRole("textbox", { name: "标题", exact: true }).fill("Published library entry");
+    await page.getByRole("button", { name: "保存属性", exact: true }).click();
+    await page.getByText("HTML 属性已保存", { exact: true }).first().waitFor();
+    await card.getByRole("button", { name: "Published library entry" }).waitFor();
+    const html = await readFile(join(vault, "First", "Source.html"), "utf8");
+    assert.match(html, /"title":\s*"Published library entry"/);
+    assert.equal(html.replace(/<script[^>]*id="obsidian-frontmatter"[^>]*>[\s\S]*?<\/script>\s*/, ""), knowledgeSource);
+    assert.equal(await bases.locator(".ss-html-bases-entry").count(), 4);
+    assert.equal(await bases.getByText("Knowledge note.md", { exact: true }).count(), 0);
+    await card.getByRole("button", { name: "Published library entry" }).click();
+    await page.frameLocator('iframe[title="HTML 画布"]:visible').locator("#evidence").waitFor();
+  }, async (vault) => {
+    await prepareKnowledge(vault);
+    await writeFile(join(vault, "First", "Source.html"), knowledgeSource.replace("</head>",
+      '<script id="obsidian-frontmatter" type="application/json">{"kind":"research"}</script></head>'));
+  }));
+
 test("Obsidian workbench keeps canvas controls available in wide and compact panes", { timeout: 35_000 },
   () => withTestVault(async ({ page }) => {
     await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });

@@ -5,12 +5,16 @@ import { HtmlEditorView, VIEW_TYPE } from "./editor-view";
 import type { DocumentSession } from "./document-session";
 import type { FileResources } from "./canvas-document";
 import { languageOptions, resolveLanguage, translator, type LanguagePreference, type Translate } from "./i18n";
-import { HtmlKnowledgeIndex } from "./knowledge-index";
-import { HtmlSearchModal } from "./knowledge-modals";
+import { HtmlKnowledgeIndex, isKnowledgeFile } from "./knowledge-index";
+import { HtmlSearchModal, PropertiesModal } from "./knowledge-modals";
 import { BasesProperties } from "./bases-properties";
+import { readHtmlProperties, writeHtmlProperties } from "./html-knowledge";
+import { HTML_BASES_VIEW, registerHtmlBasesView } from "./knowledge-bases-view";
+import { KNOWLEDGE_VIEW, KnowledgeView } from "./knowledge-view";
+import { KNOWLEDGE_GRAPH, KnowledgeGraph } from "./knowledge-graph";
 
 const extensions = new Set(["html", "htm"]);
-const commands = ["import-html", "open-html", "search-html-content"] as const;
+const commands = ["import-html", "open-html", "search-html-content", "open-knowledge", "create-html-library", "open-knowledge-graph"] as const;
 
 function isHtml(file: unknown): file is TFile {
   return file instanceof TFile && extensions.has(file.extension.toLowerCase());
@@ -31,7 +35,7 @@ export default class HtmlEditorPlusPlugin extends Plugin {
   private readonly drafts = new WeakMap<TFile, DocumentSession>();
   private readonly vendorReads = new Map<string, Uint8Array>();
   private settingsWrite = Promise.resolve();
-  private readonly knowledge = new HtmlKnowledgeIndex(this.app.vault, () => this.updateHtmlLinks, (file) => {
+  private readonly knowledge = new HtmlKnowledgeIndex(this.app.vault, this.app.metadataCache, () => this.updateHtmlLinks, (file) => {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
       if (leaf.view instanceof HtmlEditorView) void leaf.view.refreshAfterLinkUpdate(file);
     }
@@ -42,6 +46,8 @@ export default class HtmlEditorPlusPlugin extends Plugin {
   private preference: LanguagePreference = "system";
   private t: Translate = translator("en");
   private ribbon: HTMLElement | undefined;
+  private knowledgeRibbon: HTMLElement | undefined;
+  private hasBasesView = false;
 
   readonly translate: Translate = (key, ...values) => this.t(key, ...values);
   get languagePreference(): LanguagePreference { return this.preference; }
@@ -54,6 +60,12 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     this.setTranslator();
     this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this,
       (file, fragment, destination) => this.openFile(file, fragment, destination)));
+    this.registerView(KNOWLEDGE_VIEW, (leaf) => new KnowledgeView(leaf, this.knowledge, this.translate,
+      ({ file, fragment }) => { void this.openFile(file, fragment); }, (file) => { void this.openKnowledgeGraph(file); }));
+    this.registerView(KNOWLEDGE_GRAPH, (leaf) => new KnowledgeGraph(leaf, this.knowledge, this.translate,
+      (file) => { void this.openFile(file); }));
+    this.hasBasesView = registerHtmlBasesView(this, this.translate, this.knowledge,
+      (file) => { void this.openFile(file); }, (file) => { void this.editLibraryProperties(file); });
     this.app.workspace.onLayoutReady(() => {
       this.addChild(this.knowledge);
       this.addChild(this.bases);
@@ -77,12 +89,14 @@ export default class HtmlEditorPlusPlugin extends Plugin {
       const target = event.currentTarget as HTMLElement | null;
       this.chooseImport(target?.ownerDocument ?? document);
     });
+    this.knowledgeRibbon = this.addRibbonIcon("library", this.t("HTML 知识管理"), () => { void this.openKnowledge(); });
     this.registerCommands();
     this.addSettingTab(new LanguageSettings(this.app, this));
     this.registerEvent(this.app.workspace.on("file-menu", (menu: Menu, file) => {
-      if (!isHtml(file)) return;
-      menu.addItem((item) => item.setTitle(this.t("在 HTMLeditor+ 中打开"))
+      if (isHtml(file)) menu.addItem((item) => item.setTitle(this.t("在 HTMLeditor+ 中打开"))
         .setIcon("file-code").onClick(() => this.openFile(file)));
+      if (isKnowledgeFile(file)) menu.addItem((item) => item.setTitle(this.t("查看关联链接"))
+        .setIcon("links-coming-in").onClick(() => this.openKnowledge(file)));
     }));
   }
 
@@ -92,11 +106,16 @@ export default class HtmlEditorPlusPlugin extends Plugin {
       await this.saveSettings({ language: preference });
       this.setTranslator();
       this.ribbon?.setAttribute("aria-label", this.t("导入 HTML 到 HTMLeditor+"));
+      this.knowledgeRibbon?.setAttribute("aria-label", this.t("HTML 知识管理"));
       for (const id of commands) this.removeCommand(id);
       this.registerCommands();
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
         if (leaf.view instanceof HtmlEditorView) leaf.view.refreshLanguage();
       }
+      for (const leaf of this.app.workspace.getLeavesOfType(KNOWLEDGE_VIEW)) {
+        if (leaf.view instanceof KnowledgeView) leaf.view.refreshLanguage();
+      }
+      this.knowledge.notify();
     } catch (error) {
       new Notice(this.t("语言设置保存失败：{0}", error instanceof Error ? error.message : String(error)));
     }
@@ -142,6 +161,80 @@ export default class HtmlEditorPlusPlugin extends Plugin {
         }).open();
       }
     });
+    this.addCommand({ id: commands[3], name: this.t("HTML 知识管理"), callback: () => this.openKnowledge() });
+    if (this.hasBasesView) {
+      this.addCommand({ id: commands[4], name: this.t("新建 HTML 资料库"), callback: () => this.createLibrary() });
+    }
+    this.addCommand({ id: commands[5], name: this.t("HTML 关联图谱"), checkCallback: (checking) => {
+      const file = this.app.workspace.getActiveFile();
+      if (!isKnowledgeFile(file)) return false;
+      if (!checking) void this.openKnowledgeGraph(file);
+      return true;
+    } });
+  }
+
+  private async openKnowledge(linksFor?: TFile): Promise<void> {
+    let leaf = this.app.workspace.getLeavesOfType(KNOWLEDGE_VIEW)[0];
+    if (!leaf) {
+      leaf = this.app.workspace.getRightLeaf(false) ?? undefined;
+      if (!leaf) return;
+      await leaf.setViewState({ type: KNOWLEDGE_VIEW });
+    }
+    if (linksFor && leaf.view instanceof KnowledgeView) leaf.view.showLinks(linksFor);
+    await this.app.workspace.revealLeaf(leaf);
+  }
+
+  private async openKnowledgeGraph(file: TFile): Promise<void> {
+    const workspace = this.app.workspace;
+    const leaf = workspace.getLeavesOfType(KNOWLEDGE_GRAPH)[0] ?? workspace.getLeaf("tab");
+    await leaf.setViewState({ type: KNOWLEDGE_GRAPH, active: true, state: { path: file.path } });
+    await workspace.revealLeaf(leaf);
+  }
+
+  private async createLibrary(): Promise<void> {
+    const vault = this.app.vault;
+    const title = this.t("HTML 资料库");
+    let path = title + ".base";
+    const content = [
+      "filters:", "  or:", '    - file.ext == "html"', '    - file.ext == "htm"',
+      "views:", `  - type: ${HTML_BASES_VIEW}`, `    name: ${JSON.stringify(title)}`, ""
+    ].join("\n");
+    try {
+      for (let index = 2; await vault.adapter.exists(path); index++) path = `${title} ${index}.base`;
+      await this.app.workspace.getLeaf("tab").openFile(await vault.create(path, content), { active: true });
+    }
+    catch (error) { new Notice(this.t("无法创建 HTML 资料库：{0}", error instanceof Error ? error.message : String(error))); }
+  }
+
+  private async editLibraryProperties(file: TFile): Promise<void> {
+    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE)
+      .map((leaf) => leaf.view).find((candidate) => candidate instanceof HtmlEditorView && candidate.file === file);
+    if (view instanceof HtmlEditorView) { await view.openProperties(); return; }
+    if (this.drafts.get(file)?.dirty) { new Notice(this.t("请先保存当前画布中的更改，再编辑文件属性。")); return; }
+    try {
+      const source = await this.app.vault.read(file);
+      const { properties, invalid } = readHtmlProperties(source);
+      if (invalid) { new Notice(this.t("内嵌属性格式有误，请在原文件中校正 JSON 后重试。")); return; }
+      new PropertiesModal(this.app, this.translate, properties, async (next) => {
+        const updated = writeHtmlProperties(source, next);
+        if (updated === null) return false;
+        if (updated === source) return true;
+        try {
+          await this.app.vault.process(file, (current) => {
+            if (current !== source) throw new Error(this.t("磁盘文件已更新，请重新读取后再编辑属性。"));
+            if (this.drafts.get(file)?.dirty) throw new Error(this.t("请先保存当前画布中的更改，再编辑文件属性。"));
+            return updated;
+          });
+          new Notice(this.t("HTML 属性已保存"));
+          return true;
+        } catch (error) {
+          new Notice(this.t("保存失败：{0}", error instanceof Error ? error.message : String(error)));
+          return false;
+        }
+      }).open();
+    } catch (error) {
+      new Notice(this.t("读取 HTML 失败：{0}", error instanceof Error ? error.message : String(error)));
+    }
   }
 
   private chooseImport(owner: Document): void {
@@ -243,8 +336,8 @@ class LanguageSettings extends PluginSettingTab {
         await this.editor.changeKnowledgeSettings("updateHtmlLinks", value);
         toggle.setValue(this.editor.updateHtmlLinks);
       }));
-    new Setting(this.containerEl).setName(t("在 Bases 中读取 HTML 属性"))
-      .setDesc(t("可选。需要 Advanced Metadata Cache 的 Non-Markdown 模块。用 Bases 公式显示 HTML 属性。"))
+    new Setting(this.containerEl).setName(t("在 Bases 筛选和公式中使用 HTML 属性"))
+      .setDesc(t("可选。需要 Advanced Metadata Cache 的 Non-Markdown 模块。"))
       .addToggle((toggle) => toggle.setValue(this.editor.useBasesProperties).onChange(async (value) => {
         await this.editor.changeKnowledgeSettings("useBasesProperties", value);
         toggle.setValue(this.editor.useBasesProperties);

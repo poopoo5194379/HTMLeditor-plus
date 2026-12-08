@@ -591,7 +591,7 @@ export class HtmlEditorView extends EditableFileView {
     }).open();
   }
 
-  private async openProperties(): Promise<void> {
+  async openProperties(): Promise<void> {
     const session = this.session;
     const file = this.activeFile;
     if (!session || !file) return;
