@@ -509,6 +509,95 @@ test("HTML knowledge works without AMC and preserves links through rename and fo
 
 const amcAssets = process.env.HTML_EDITOR_PLUS_TEST_AMC;
 
+test("Markdown embeds a chapter, a card and a chart and follows vault changes", { timeout: 55_000 },
+  () => withTestVault(async ({ page }) => {
+    const report = "Reports/行业 研究.html";
+    await openVaultFile(page, report);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true, value: (text) => { window.copiedEmbed = text; return Promise.resolve(); }
+      });
+    });
+    await page.getByRole("button", { name: "HTML 章节", exact: true }).click();
+    await page.getByRole("searchbox", { name: "查找章节或锚点" }).fill("card-01");
+    await page.getByRole("button", { name: "复制 Markdown 嵌入块", exact: true }).click();
+    assert.equal(await page.evaluate(() => window.copiedEmbed),
+      "```html-editor-embed\n/Reports/行业 研究.html#card-01|600x400\n```");
+    await page.keyboard.press("Escape");
+
+    const note = "Notes/引用.md";
+    const open = async (mode) => page.evaluate(async ({ path, mode }) => {
+      await window.app.workspace.getLeaf(false).setViewState({
+        type: "markdown", active: true, state: { file: path, mode, source: false }
+      });
+    }, { path: note, mode });
+    await open("preview");
+    const preview = page.locator(".markdown-preview-view:visible");
+    const chapter = preview.frameLocator('iframe[title$="#chapter-01"]');
+    const card = preview.frameLocator('iframe[title$="#card-01"]');
+    const chart = preview.frameLocator('iframe[title$="#chart-01"]');
+    await chapter.getByText("第一章正文").waitFor();
+    assert.equal(await chapter.getByText("不在嵌入中的下一章").count(), 0);
+    await card.getByText("第一版卡片").waitFor();
+    assert.equal(await preview.locator('iframe[title$="#card-01"]').getAttribute("sandbox"), "");
+    assert.equal(await preview.locator('iframe[title$="#card-01"]').evaluate((frame) => frame.clientHeight), 260);
+    assert.equal(await card.locator("#card-01").evaluate((element) => getComputedStyle(element).color), "rgb(0, 128, 128)");
+    await preview.locator('iframe[title$="#chart-01"]').scrollIntoViewIfNeeded();
+    await until(() => chart.locator("#chart-01").evaluate((element) =>
+      window.echarts?.getInstanceByDom(element)?.getOption().series[0].data[0]?.value === 12), "embedded ECharts renders its original data");
+    assert.equal(await chart.locator("body").evaluate(() => {
+      try { return window.parent.document != null; } catch { return false; }
+    }), false);
+    assert.equal(await chart.locator("#chart-01").evaluate(() => window.reportScriptRan), undefined);
+
+    await page.evaluate(async (file) => {
+      const { vault } = window.app;
+      await vault.process(vault.getFileByPath(file), (source) =>
+        source.replace("第一版卡片", "第二版卡片").replace("[12,18]", "[25,18]"));
+    }, report);
+    await card.getByText("第二版卡片").waitFor();
+    await until(() => chart.locator("#chart-01").evaluate((element) =>
+      window.echarts?.getInstanceByDom(element)?.getOption().series[0].data[0]?.value === 25, { timeout: 650 }),
+      "chart data refreshes from the source");
+    await page.evaluate(async () => {
+      const { vault } = window.app;
+      await vault.modify(vault.getFileByPath("Reports/theme.css"), ".report { color: purple; }");
+    });
+    await until(() => card.locator("#card-01").evaluate((element) => getComputedStyle(element).color === "rgb(128, 0, 128)", { timeout: 650 }),
+      "changes to a local stylesheet refresh the embed");
+
+    await open("source");
+    const live = page.locator(".markdown-source-view.is-live-preview:visible");
+    await live.frameLocator('iframe[title$="#card-01"]').getByText("第二版卡片").waitFor();
+    await open("preview");
+    await preview.locator(".ss-html-embed").filter({ has: page.locator('iframe[title$="#card-01"]') })
+      .getByRole("button", { name: "打开 HTML 原文", exact: true }).click();
+    const source = page.frameLocator('iframe[title="HTML 画布"]').locator("#card-01");
+    await until(() => source.evaluate(() => location.hash === "#card-01", { timeout: 650 }), "opens the original fragment");
+    await open("preview");
+    await page.evaluate(async (file) => {
+      const { vault } = window.app;
+      await vault.process(vault.getFileByPath(file), (source) => source.replace('id="card-01"', 'id="card-new"'));
+    }, report);
+    await preview.getByText("原文中找不到这个锚点。", { exact: true }).waitFor();
+    await preview.locator(".ss-html-embed").filter({ hasText: "原文中找不到这个锚点。" })
+      .getByRole("button", { name: "打开 HTML 原文", exact: true }).click();
+    await until(() => page.evaluate(() => window.app.workspace.getActiveFile()?.path === "Reports/行业 研究.html"), "opens source HTML");
+  }, async (vault) => {
+    await mkdir(join(vault, "Reports"));
+    await mkdir(join(vault, "Notes"));
+    await writeFile(join(vault, "Reports", "theme.css"), ".report { color: teal; }");
+    await writeFile(join(vault, "Reports", "行业 研究.html"), `<!doctype html><html><head><link rel="stylesheet" href="theme.css"></head>
+      <body><article class="report"><h2 id="chapter-01">第一章</h2><p>第一章正文</p>
+      <h2>不在嵌入中的下一章</h2><div id="card-01">第一版卡片</div>
+      <div id="chart-01" style="width: 100%; height: 220px" data-hs-chart="echarts-bar"
+        data-hs-chart-data='{"type":"bar","xAxis":["甲","乙"],"series":[{"name":"访问","data":[12,18]}],"title":"使用量"}'></div>
+      <script>window.reportScriptRan = true</script></article></body></html>`);
+    const blocks = ["chapter-01", "card-01", "chart-01"].map((id) =>
+      "```html-editor-embed\n/Reports/行业 研究.html#" + id + "|480x260\n```");
+    await writeFile(join(vault, "Notes", "引用.md"), "# 行业观察\n\n" + blocks.join("\n\n"));
+  }));
+
 test("HTML reading fills the pane and switches fullscreen without replacing the document", { timeout: 45_000 },
   () => withTestVault(async ({ page }) => {
     await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });

@@ -12,6 +12,7 @@ import { readHtmlProperties, writeHtmlProperties } from "./html-knowledge";
 import { HTML_BASES_VIEW, registerHtmlBasesView } from "./knowledge-bases-view";
 import { KNOWLEDGE_VIEW, KnowledgeView } from "./knowledge-view";
 import { KNOWLEDGE_GRAPH, KnowledgeGraph } from "./knowledge-graph";
+import { registerHtmlEmbeds } from "./html-embed-view";
 
 const extensions = new Set(["html", "htm"]);
 const commands = ["import-html", "open-html", "search-html-content", "open-knowledge", "create-html-library", "open-knowledge-graph"] as const;
@@ -60,6 +61,7 @@ export default class HtmlEditorPlusPlugin extends Plugin {
     this.setTranslator();
     this.registerView(VIEW_TYPE, (leaf) => new HtmlEditorView(leaf, this.resources(), this.drafts, this,
       (file, fragment, destination) => this.openFile(file, fragment, destination)));
+    registerHtmlEmbeds(this, this.resources(), this.translate, (file, fragment) => this.openFile(file, fragment));
     this.registerView(KNOWLEDGE_VIEW, (leaf) => new KnowledgeView(leaf, this.knowledge, this.translate,
       ({ file, fragment }) => { void this.openFile(file, fragment); }, (file) => { void this.openKnowledgeGraph(file); }));
     this.registerView(KNOWLEDGE_GRAPH, (leaf) => new KnowledgeGraph(leaf, this.knowledge, this.translate,

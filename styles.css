@@ -294,6 +294,33 @@
 .ss-html-details summary { cursor: pointer; }
 .ss-html-details ul { margin-block: 8px 0; overflow-wrap: anywhere; }
 
+.ss-html-embed {
+  inline-size: var(--ss-html-embed-width);
+  max-inline-size: 100%;
+  margin-block: 0.6em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+.ss-html-embed-stage iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: var(--ss-html-embed-height);
+  border: 0;
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  background: white;
+}
+.ss-html-embed-message { padding: 10px 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.ss-html-embed-footer { padding: 4px 8px; }
+.ss-html-embed-footer:has(> button[hidden]) { display: none; }
+.ss-html-embed-footer button {
+  min-block-size: 24px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-size: var(--font-ui-small);
+}
+
 .ss-html-inspector {
   width: clamp(256px, 24cqi, 348px);
   min-height: 0;

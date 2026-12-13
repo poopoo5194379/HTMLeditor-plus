@@ -79,7 +79,8 @@ export class HtmlSearchModal extends SuggestModal<SearchResult> {
 
 export class ChaptersModal extends Modal {
   constructor(app: App, private readonly t: Translate, private readonly anchors: HtmlAnchor[],
-    private readonly openChapter: (id: string) => void, private readonly copyChapter: (id: string) => void) { super(app); }
+    private readonly openChapter: (id: string) => void, private readonly copyChapter: (id: string) => void,
+    private readonly copyEmbed: (id: string) => void) { super(app); }
 
   onOpen(): void {
     this.setTitle(this.t("HTML 章节"));
@@ -107,6 +108,11 @@ export class ChaptersModal extends Modal {
         const copy = actions.createEl("button", { cls: "ss-html-icon-only", attr: { type: "button", "aria-label": name, title: name } });
         setIcon(copy, "copy");
         copy.addEventListener("click", () => this.copyChapter(id));
+        const embedName = this.t("复制 Markdown 嵌入块");
+        const embed = actions.createEl("button", { cls: "ss-html-icon-only",
+          attr: { type: "button", "aria-label": embedName, title: embedName } });
+        setIcon(embed, "code");
+        embed.addEventListener("click", () => this.copyEmbed(id));
       }
     };
     filter.addEventListener("input", render);

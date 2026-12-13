@@ -2,10 +2,13 @@ import { insertBeforeLastClosingTag } from "./core/domain/document/html-injectio
 import { sourceStylesheet } from "./core/shared/document-stylesheet";
 import { Buffer } from "node:buffer";
 import { parseHTML } from "linkedom";
+import { parse, serialize } from "parse5";
 import postcss, { type ChildNode } from "postcss";
 import valueParser from "postcss-value-parser";
 import { documentBase, resolveVaultPath, srcsetCandidates } from "./html-paths";
 import { injectChartOverrideBootstrap } from "./chart-override-bootstrap";
+import { isolateHtmlFragment } from "./html-embed-fragment";
+import { addHeadingAnchors } from "./html-knowledge";
 import {
   detectRuntimeDependency, RUNTIME_DEPENDENCIES
 } from "./core/domain/document/runtime-dependencies";
@@ -60,15 +63,18 @@ export interface CanvasDocument {
   nestedSrcdoc: boolean;
   issues: string[];
   baseHref?: string;
+  dependencies: ReadonlySet<string>;
+  interactive: boolean;
   restoreAuthorUrls(value: unknown): unknown;
 }
 
 export async function prepareCanvasDocument(
-  html: string, path: string, files: FileResources, editor: boolean
+  html: string, path: string, files: FileResources, editor: boolean, fragment?: string
 ): Promise<CanvasDocument> {
-  const document = parseHTML(html).document;
+  const document = parseHTML(fragment ? serialize(parse(addHeadingAnchors(html))) : html).document;
   const baseHref = document.querySelector("head base[href]")?.getAttribute("href") ?? undefined;
   const basePath = documentBase(path, baseHref);
+  if (fragment) isolateHtmlFragment(document, fragment);
   const issues = new Set<string>();
   const authorUrls = new Map<string, string>();
   const localFiles = new Map<string, Uint8Array | null>();
@@ -279,9 +285,12 @@ export async function prepareCanvasDocument(
   }
 
   const head = document.head;
+  const builtInCharts = Boolean(document.querySelector("[data-hs-chart]"));
   const meta = document.createElement("meta");
   meta.setAttribute("http-equiv", "Content-Security-Policy");
-  meta.setAttribute("content", csp);
+  meta.setAttribute("content", fragment
+    ? csp.replace("script-src 'unsafe-inline' 'unsafe-eval' data:", builtInCharts ? "script-src data:" : "script-src 'none'")
+    : csp);
   head.prepend(meta);
   // Package fixed, offline script references in the source text before the
   // document is loaded. The Obsidian view never inserts executable DOM nodes.
@@ -292,10 +301,9 @@ export async function prepareCanvasDocument(
   }
 
   const startScripts: string[] = [];
-  startScripts.push(await packagedScript("fragment-navigation.js"));
-  const builtInCharts = Boolean(document.querySelector("[data-hs-chart]"));
+  if (!fragment) startScripts.push(await packagedScript("fragment-navigation.js"));
   const hasWordCloud = found.has("echarts-wordcloud.min.js");
-  if (!found.has("echarts.min.js") && (editor || builtInCharts || hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))) {
+  if (!found.has("echarts.min.js") && (builtInCharts || (!fragment && (editor || hasWordCloud || /\becharts\s*\.\s*init\s*\(/.test(html))))) {
     startScripts.push(await packagedScript("echarts.min.js"));
   }
   if (editor) startScripts.push(await packagedScript("editor.js"));
@@ -317,10 +325,12 @@ export async function prepareCanvasDocument(
   const source = document.documentElement.outerHTML.replace(meta.outerHTML, () => meta.outerHTML + startScripts.join(""));
   const rendered = "<!doctype html>\n" + insertBeforeLastClosingTag(source, "body", preview);
   return {
-    html: editor ? rendered : injectChartOverrideBootstrap(rendered),
+    html: editor || fragment ? rendered : injectChartOverrideBootstrap(rendered),
     nestedSrcdoc,
     issues: [...issues],
     baseHref,
+    dependencies: new Set(localFiles.keys()),
+    interactive: builtInCharts,
     restoreAuthorUrls
   };
 }

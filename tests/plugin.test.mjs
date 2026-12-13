@@ -74,6 +74,38 @@ test("packages only permitted resources and keeps rewritten URLs out of persiste
   assert.match(session.snapshot().html, /styles\/report.css/);
 });
 
+test("HTML embeds isolate a heading range, keep its local styles and omit original scripts", async () => {
+  const { parseHtmlEmbed, htmlEmbedMarkdown } = await loadModule("src/html-embed-fragment.ts");
+  assert.deepEqual(parseHtmlEmbed(htmlEmbedMarkdown("/Reports/A B.htm", "结论|一").split("\n")[1]), {
+    path: "/Reports/A B.htm", id: "结论|一", width: 600, height: 400
+  });
+  assert.equal(parseHtmlEmbed("https://example.com/report.html#chart"), null);
+  assert.equal(parseHtmlEmbed("report.htm#chart|600x40"), null);
+  const { prepareCanvasDocument } = canvasModule;
+  const source = '<link href="theme.css" rel="stylesheet"><article class="report"><p>before</p><h2>结论</h2>'
+    + '<p onclick="window.changed=true">keep</p><h3>more</h3><img src="local.svg"><script>window.changed=true</script>'
+    + '<h2>Next</h2><p>not selected</p></article>';
+  const resources = {
+    read: async (name) => {
+      if (name === "reports/theme.css") return Buffer.from(".report{color:teal}");
+      if (name === "reports/local.svg") return Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      return null;
+    },
+    vendor: async () => { throw new Error("Static embeds should not load scripts"); }
+  };
+  const output = await prepareCanvasDocument(source, "reports/report.html", resources, false, "he-section-结论");
+  assert.match(output.html, /class="report"/);
+  assert.match(output.html, /<p>keep<\/p><h3 id="he-section-more">more<\/h3>/);
+  assert.match(output.html, /\.report\{color:teal\}/);
+  assert.doesNotMatch(output.html, /not selected|<script|onclick|<p>before|<h2[^>]*>Next/);
+  assert.deepEqual([...output.dependencies].sort(), ["reports/local.svg", "reports/theme.css"]);
+  assert.equal(output.interactive, false);
+  await assert.rejects(prepareCanvasDocument('<div id="dup">a</div><div id="dup">b</div>', "report.html", resources, false, "dup"),
+    { reason: "duplicate" });
+  await assert.rejects(prepareCanvasDocument('<div id="script-chart"></div><script>window.flag=true</script>', "report.html", resources, false, "script-chart"),
+    { reason: "empty" });
+});
+
 test("the saved Chart.js bootstrap restores data without replacing option resolvers", async () => {
   const { injectChartOverrideBootstrap } = await loadModule("src/chart-override-bootstrap.ts");
   const canvas = {

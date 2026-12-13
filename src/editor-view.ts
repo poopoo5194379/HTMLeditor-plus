@@ -13,6 +13,7 @@ import { EMBEDDED_CANVAS_REQUEST, EMBEDDED_CANVAS_URL } from "./embedded-canvas"
 import { prepareCanvasDocument, type CanvasDocument, type FileResources } from "./canvas-document";
 import { addHeadingAnchors, localDocumentLink, makeDocumentHref, readHtmlKnowledge, readHtmlProperties, writeHtmlProperties, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
 import { ChaptersModal, LinkFileModal, PropertiesModal } from "./knowledge-modals";
+import { htmlEmbedMarkdown } from "./html-embed-fragment";
 
 export const VIEW_TYPE = "sierrastudio-html";
 
@@ -613,10 +614,15 @@ export class HtmlEditorView extends EditableFileView {
     const file = this.activeFile;
     if (!file || !this.session) return;
     const { anchors } = readHtmlKnowledge(this.session.working);
+    const savedIds = new Set(readHtmlKnowledge(this.session.source).anchors.map(({ id }) => id));
     new ChaptersModal(this.app, this.t, anchors, (id) => this.jumpToChapter(encodeURIComponent(id)), (id) => {
       const link = this.app.fileManager.generateMarkdownLink(file, "", "#" + encodeURIComponent(id));
       void navigator.clipboard.writeText(link).then(() => new Notice(this.t("章节链接已复制")),
         () => new Notice(this.t("无法复制章节链接")));
+    }, (id) => {
+      if (!savedIds.has(id)) { new Notice(this.t("请先保存片段所在的 HTML。")); return; }
+      void navigator.clipboard.writeText(htmlEmbedMarkdown("/" + file.path, id))
+        .then(() => new Notice(this.t("嵌入块已复制，可粘贴到 Markdown。")), () => new Notice(this.t("无法复制嵌入块。")));
     }).open();
   }
 

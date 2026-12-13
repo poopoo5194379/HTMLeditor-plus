@@ -31,6 +31,18 @@ The three individual release files, `main.js`, `manifest.json`, and `styles.css`
 
 If another plugin owns the HTML extension, use **Open in HTMLeditor+** from the file menu. To make HTMLeditor+ the default, disable the competing viewer and reload Obsidian.
 
+### Embed part of an HTML file in a note
+
+Open **HTML chapters**, find the heading or element ID, and select **Copy Markdown embed block** next to it. Paste the block into a Markdown note and open Reading view or Live Preview. Edit the optional `600x400` suffix to set the width and height in pixels. The embed shrinks to fit narrower panes.
+
+````markdown
+```html-editor-embed
+/Reports/Industry research.html#overview|600x400
+```
+````
+
+Embeds refresh when the source HTML or its local styles and assets change. Supported fragments include sections, elements with IDs such as cards, static charts, and built-in HTMLeditor+ charts. Scripts from the original HTML run only when you open the full document. Use **Open HTML source** to jump back to the original fragment. If you move or rename the HTML file, update its path in the code block.
+
 ### Organize HTML in your vault
 
 - Open **HTML file properties** to edit a title, tags, and typed properties stored inside the HTML file. Use **Advanced JSON** for nested values. Run **HTMLeditor+: Search HTML content** to search text and properties, or enter a nested tag such as `#ai/research`.
