@@ -718,6 +718,44 @@ test("native HTML Bases view edits embedded properties without AMC", { timeout: 
       '<script id="obsidian-frontmatter" type="application/json">{"kind":"research"}</script></head>'));
   }));
 
+test("phone emulation opens HTML and saves edits without Node or Electron", { timeout: 60_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => window.app.emulateMobile(true));
+    await until(() => page.evaluate(() => document.body.classList.contains("is-mobile")
+      && window.app?.workspace?.layoutReady), "mobile layout");
+    await openVaultFile(page, fixture);
+    const toolbar = page.locator(".ss-html-toolbar");
+    const frame = page.frameLocator('iframe[title="HTML 画布"]');
+    await frame.locator("#echart canvas").first().waitFor();
+    await frame.locator("#plotly svg.main-svg").first().waitFor();
+    assert.ok(await toolbar.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    await frame.locator("#check").click();
+    assert.equal(await frame.locator("#check").textContent(), "交互正常");
+    await page.getByRole("button", { name: "进入编辑", exact: true }).click();
+    await until(async () => await page.locator(".ss-html-status").textContent() === "编辑", "phone editing");
+    assert.ok(await toolbar.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    await frame.locator("#headline").dblclick();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText("移动端测试");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await until(async () => (await readFile(join(vault, fixture), "utf8")).includes("移动端测试"), "saved from phone layout");
+  }, async (vault) => {
+    // Desktop emulation changes the UI but still exposes Node to plugin code.
+    const dir = join(vault, ".obsidian", "plugins", pluginId);
+    const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
+    assert.equal(manifest.isDesktopOnly, false);
+    const path = join(dir, "main.js");
+    const bundle = await readFile(path, "utf8");
+    assert.ok(Buffer.byteLength(bundle) <= 5_000_000);
+    await writeFile(path, `(function(require, Buffer, process) {
+      ${bundle}
+    })((id) => {
+      if (id !== "obsidian") throw new Error("Unsupported mobile dependency " + id);
+      return require(id);
+    }, undefined, undefined);`);
+  }));
+
 test("Obsidian workbench keeps canvas controls available in wide and compact panes", { timeout: 35_000 },
   () => withTestVault(async ({ page }) => {
     await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });

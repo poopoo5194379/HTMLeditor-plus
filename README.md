@@ -2,11 +2,13 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Download the latest release](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest)
 
-Open, preview, and visually edit HTML files, tables, and supported charts inside Obsidian Desktop.
+Open, preview, and visually edit HTML files, tables, and supported charts inside Obsidian.
 
 ## Install
 
-Requires Obsidian Desktop 1.10.0 or later. Use HTMLeditor+ 0.4.0 with Obsidian Desktop 1.8.7 through 1.9.x.
+Requires Obsidian 1.10.0 or later. Use HTMLeditor+ 0.4.0 with Obsidian Desktop 1.8.7 through 1.9.x.
+
+**Mobile preview** · Version 0.6.3 enables installation on Android and iOS. Reading, chart rendering, editing, and saving have been tested in Obsidian’s phone emulator. Physical device testing is pending. If you encounter a problem, include your device, OS version, Obsidian version, and the step that failed in your report.
 
 ### From the Obsidian community directory
 

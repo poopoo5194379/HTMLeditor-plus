@@ -1,6 +1,5 @@
 import { insertBeforeLastClosingTag } from "./core/domain/document/html-injection";
 import { sourceStylesheet } from "./core/shared/document-stylesheet";
-import { Buffer } from "node:buffer";
 import { parseHTML } from "linkedom";
 import { parse, serialize } from "parse5";
 import postcss, { type ChildNode } from "postcss";
@@ -54,8 +53,19 @@ function vendorFile(url: string): string | undefined {
   return packageName === "chart.js" ? "chart.umd.min.js" : packageName + ".min.js";
 }
 
+function toBase64(bytes: Uint8Array): string {
+  if ("toBase64" in bytes && typeof bytes.toBase64 === "function") return bytes.toBase64();
+  // Keep each chunk divisible by three so only the last chunk needs padding.
+  const size = 3 * 8192;
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + size))));
+  }
+  return parts.join("");
+}
+
 function encode(bytes: Uint8Array, type: string, parameter = ""): string {
-  return "data:" + type + parameter + ";base64," + Buffer.from(bytes).toString("base64");
+  return "data:" + type + parameter + ";base64," + toBase64(bytes);
 }
 
 export interface CanvasDocument {

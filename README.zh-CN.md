@@ -2,11 +2,13 @@
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [下载最新版本](https://github.com/poopoo5194379/HTMLeditor-plus/releases/latest)
 
-在 Obsidian 桌面端打开、预览和可视化编辑 HTML 文件、表格及受支持的图表。
+在 Obsidian 中打开、预览和可视化编辑 HTML 文件、表格及受支持的图表。
 
 ## 安装
 
-需要 Obsidian 桌面端 1.10.0 或更新版本。Obsidian 桌面端 1.8.7 至 1.9.x 可使用 HTMLeditor+ 0.4.0。
+需要 Obsidian 1.10.0 或更新版本。Obsidian 桌面端 1.8.7 至 1.9.x 可使用 HTMLeditor+ 0.4.0。
+
+**移动端试用** · 从 0.6.3 起开放 Android 和 iOS 安装。阅读、图表显示、编辑和保存已在 Obsidian 手机模拟模式下验证，仍待真机测试。反馈问题时，请附上设备型号、系统版本、Obsidian 版本和出现问题的操作步骤。
 
 ### 从 Obsidian 社区安装
 

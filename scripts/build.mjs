@@ -1,7 +1,8 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { deflateSync } from "fflate";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = join(root, "dist");
@@ -73,10 +74,17 @@ sources["read-overrides.js"] = overrides.outputFiles[0].text;
 sources["editor.js"] = bootstrap.replace("/* EDITOR_ENTRY */", () => editor.outputFiles[0].text);
 sources["chart-preview.js"] = preview.outputFiles[0].text;
 
+// Keep each offline runtime independently decompressible on first use.
+const compressedAssets = Object.fromEntries(Object.entries(sources).map(([name, script]) => {
+  const compressed = deflateSync(new TextEncoder().encode(script), { level: 9 });
+  return [name, Buffer.from(compressed).toString("base64")];
+}));
+
 const licenses = {
   "chart.js": ["LICENSE.md"],
   d3: ["LICENSE"],
   echarts: ["LICENSE", "NOTICE"],
+  fflate: ["LICENSE"],
   "plotly.js-dist-min": ["LICENSE"],
   linkedom: ["LICENSE"],
   parse5: ["LICENSE"],
@@ -102,7 +110,9 @@ await build({
   // Use browser builds of dependencies such as PostCSS. Vault files are read via Obsidian.
   platform: "browser",
   target: "es2022",
-  external: ["node:*", "obsidian", "electron", "@codemirror/*", "@lezer/*", "canvas"],
+  minify: true,
+  external: ["obsidian", "@codemirror/*", "@lezer/*"],
+  alias: { canvas: join(root, "node_modules/linkedom/commonjs/canvas-shim.cjs") },
   legalComments: "inline",
   banner: { js: "/*!\n" + (projectLicense + "\n" + noticeText).replaceAll("*/", "* /") + "\n*/" },
   outfile: join(dist, "main.js"),
@@ -113,11 +123,15 @@ await build({
         path: "runtime-assets", namespace: "embedded-assets"
       }));
       plugin.onLoad({ filter: /.*/, namespace: "embedded-assets" }, () => ({
-        contents: JSON.stringify(sources), loader: "json"
+        contents: JSON.stringify(compressedAssets), loader: "json"
       }));
     }
   }]
 });
+
+const mainSize = (await stat(join(dist, "main.js"))).size;
+if (mainSize > 5_000_000) throw new Error(`main.js exceeds the Sync Standard file limit (${mainSize} bytes)`);
+console.log(`main.js: ${mainSize} bytes`);
 
 for (const file of ["manifest.json", "styles.css", "LICENSE"]) {
   await copyFile(join(root, file), join(dist, file));

@@ -1,5 +1,5 @@
-import { Buffer } from "node:buffer";
-import { FuzzySuggestModal, getLanguage, Notice, Plugin, PluginSettingTab, Setting, TFile, type App, type Menu, type WorkspaceLeaf } from "obsidian";
+import { inflateSync } from "fflate";
+import { base64ToArrayBuffer, FuzzySuggestModal, getLanguage, Notice, Plugin, PluginSettingTab, Setting, TFile, type App, type Menu, type WorkspaceLeaf } from "obsidian";
 import runtimeAssets from "html-editor-plus-runtime";
 import { HtmlEditorView, VIEW_TYPE } from "./editor-view";
 import type { DocumentSession } from "./document-session";
@@ -301,7 +301,8 @@ export default class HtmlEditorPlusPlugin extends Plugin {
         let bytes = this.vendorReads.get(name);
         if (bytes) return bytes;
         if (Object.hasOwn(runtimeAssets, name)) {
-          bytes = Buffer.from(runtimeAssets[name]!, "utf8");
+          const compressed = base64ToArrayBuffer(runtimeAssets[name]!);
+          bytes = inflateSync(new Uint8Array(compressed));
         } else if (/^highcharts(?:-more|-exporting|-export-data|-accessibility)?\.min\.js$/.test(name)) {
           // Preserve libraries that users already installed alongside older builds.
           try { bytes = new Uint8Array(await vault.adapter.readBinary(installed + "/runtime/" + name)); }
