@@ -61,6 +61,7 @@ function encode(bytes: Uint8Array, type: string, parameter = ""): string {
 export interface CanvasDocument {
   html: string;
   nestedSrcdoc: boolean;
+  legacyDynamicText: boolean;
   issues: string[];
   baseHref?: string;
   dependencies: ReadonlySet<string>;
@@ -72,6 +73,14 @@ export async function prepareCanvasDocument(
   html: string, path: string, files: FileResources, editor: boolean, fragment?: string
 ): Promise<CanvasDocument> {
   const document = parseHTML(fragment ? serialize(parse(addHeadingAnchors(html))) : html).document;
+  const legacyDynamicText = !fragment && [...document.querySelectorAll("[data-hs-dyn-patches]")].some((anchor) => {
+    try {
+      const entries: unknown = JSON.parse(anchor.getAttribute("data-hs-dyn-patches") ?? "");
+      return !!entries && typeof entries === "object" && Object.values(entries).some((entry) =>
+        entry && typeof entry === "object" && !entry.guarded && ("text" in entry || "html" in entry)
+      );
+    } catch { return false; }
+  });
   const baseHref = document.querySelector("head base[href]")?.getAttribute("href") ?? undefined;
   const basePath = documentBase(path, baseHref);
   if (fragment) isolateHtmlFragment(document, fragment);
@@ -307,6 +316,12 @@ export async function prepareCanvasDocument(
     startScripts.push(await packagedScript("echarts.min.js"));
   }
   if (editor) startScripts.push(await packagedScript("editor.js"));
+  // Avoid adding scripts to Markdown fragments (their script policy is stricter).
+  if (!fragment && (document.querySelector("[data-hs-text-override]")
+      || (!editor && document.querySelector("[data-hs-dyn-patches]")))) {
+    if (!editor) meta.setAttribute("data-hs-reading-overrides", "");
+    startScripts.push(await packagedScript("read-overrides.js"));
+  }
 
   function restoreAuthorUrls(value: unknown): unknown {
     if (typeof value === "string" && value.includes(";sierra=")) {
@@ -327,6 +342,7 @@ export async function prepareCanvasDocument(
   return {
     html: editor || fragment ? rendered : injectChartOverrideBootstrap(rendered),
     nestedSrcdoc,
+    legacyDynamicText,
     issues: [...issues],
     baseHref,
     dependencies: new Set(localFiles.keys()),

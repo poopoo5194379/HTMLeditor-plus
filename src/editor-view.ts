@@ -515,6 +515,9 @@ export class HtmlEditorView extends EditableFileView {
       this.frame = frame;
       this.stageContent.appendChild(frame);
       loading.remove();
+      if (prepared.legacyDynamicText && !editing) {
+        new Notice(this.t("此文件有旧版动态文字改动，无法安全定位。请在需要修改的页面重新编辑并保存。"));
+      }
       if (prepared.issues.length) {
         this.details.hidden = false;
         this.details.createEl("summary", { text: this.t("有资源未载入（{0}）", prepared.issues.length) });

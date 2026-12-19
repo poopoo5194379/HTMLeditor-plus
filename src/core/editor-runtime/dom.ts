@@ -1,24 +1,7 @@
 import type { StyleDeclaration } from "../domain/commands/schema";
 
 const COMPONENT_TAGS = new Set(["DIV", "ARTICLE", "LI", "TR"]);
-const RICH_TEXT_TAGS = new Set([
-  "P",
-  "H1",
-  "H2",
-  "H3",
-  "H4",
-  "H5",
-  "H6",
-  "SPAN",
-  "A",
-  "LI",
-  "BLOCKQUOTE",
-  "LABEL",
-  "BUTTON",
-  "TD",
-  "TH",
-  "FIGCAPTION"
-]);
+const INLINE_TEXT_TAGS = new Set(["a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "del", "em", "i", "ins", "kbd", "mark", "q", "ruby", "rp", "rt", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr"]);
 const STRUCTURAL_CHILD_TAGS = [
   "address",
   "article",
@@ -71,7 +54,7 @@ export function isPersistentId(nodeId: string): boolean {
  * script mount points and editor IDs.
  */
 export function canEditPlainText(element: HTMLElement): boolean {
-  return !element.matches("body,html,script,style,img,video,canvas,iframe")
+  return !element.matches("body,html,script,style,img,video,canvas,iframe,input,select,option,textarea,hr,br,svg,template")
     && element.children.length === 0;
 }
 
@@ -81,8 +64,15 @@ export function canEditPlainText(element: HTMLElement): boolean {
  */
 export function canEditRichText(element: HTMLElement): boolean {
   if (canEditPlainText(element)) return true;
-  return RICH_TEXT_TAGS.has(element.tagName)
-    && !element.querySelector(STRUCTURAL_CHILD_SELECTOR);
+  // Allow text-only wrappers used by imported prototypes, including nested
+  // inline formatting, but not a layout or a widget with actionable children.
+  if (!element.matches("div,span,strong,em,b,i,p,h1,h2,h3,h4,h5,h6,a,li,blockquote,label,button,td,th,figcaption")
+      || !element.textContent?.trim() || element.querySelector(STRUCTURAL_CHILD_SELECTOR)) return false;
+  return [...element.querySelectorAll("*")].every((child) =>
+    INLINE_TEXT_TAGS.has(child.localName)
+      && !child.hasAttribute("role") && !child.hasAttribute("contenteditable")
+      && (child.localName !== "a" || !child.hasAttribute("href"))
+  );
 }
 
 /**

@@ -42,6 +42,10 @@ interface DynamicNodePatch {
   text?: string;
   attrs?: Record<string, string | null>;
   html?: string;
+  guarded?: true;
+  textEdit?: true;
+  expectedText?: string;
+  expectedTag?: string;
   locator?: {
     attribute: "id" | "data-key" | "data-id" | "data-uid";
     value: string;
@@ -69,29 +73,32 @@ function normalizedDynamicHtml(html: string): string {
 }
 
 export class DynamicNodeManager {
+  private readOnly = false;
   private counter = 0;
   private observer: MutationObserver | null = null;
   private replayQueued = false;
 
-  start(): void {
-    this.assignIds(document.body);
+  start(readOnly = false): void {
+    this.readOnly = readOnly;
+    if (!readOnly) this.assignIds(document.body);
     this.replayAll();
     this.observer = new MutationObserver((mutations) => {
       let touched = false;
       for (const mutation of mutations) {
+        if (mutation.type === "characterData" || (readOnly && mutation.removedNodes.length)) touched = true;
         for (const node of mutation.addedNodes) {
           if (node instanceof Element) {
-            this.assignIds(node);
+            if (!readOnly) this.assignIds(node);
             touched = true;
           }
         }
       }
       if (touched) this.scheduleReplay();
     });
-    this.observer.observe(document.body, { childList: true, subtree: true });
+    this.observer.observe(document.body, { childList: true, characterData: true, subtree: true });
     for (const delay of [250, 1000, 2500]) {
       window.setTimeout(() => {
-        this.assignIds(document.body);
+        if (!readOnly) this.assignIds(document.body);
         this.replayAll();
       }, delay);
     }
@@ -107,7 +114,7 @@ export class DynamicNodeManager {
         return this.convertStyles(payload);
       case "text.set":
         return isDynamicId(payload.nodeId)
-          ? this.patchCommandFor(payload.nodeId, { text: payload.after })
+          ? this.patchCommandFor(payload.nodeId, { text: payload.after }, payload.before)
           : [payload];
       case "attribute.set":
         return isDynamicId(payload.nodeId)
@@ -137,7 +144,7 @@ export class DynamicNodeManager {
         return [payload];
       case "text.patchStyle":
         return isDynamicId(payload.nodeId)
-          ? this.patchCommandFor(payload.nodeId, { html: payload.after })
+          ? this.patchCommandFor(payload.nodeId, { html: payload.after }, this.markupText(payload.before))
           : [payload];
       case "document.patch":
         return [payload];
@@ -180,12 +187,12 @@ export class DynamicNodeManager {
 
     for (const change of payload.texts) {
       if (isDynamicId(change.nodeId)) {
-        remember(this.patchCommandFor(change.nodeId, { text: change.after }));
+        remember(this.patchCommandFor(change.nodeId, { text: change.after }, change.before));
       }
     }
     for (const change of payload.html) {
       if (isDynamicId(change.nodeId)) {
-        remember(this.patchCommandFor(change.nodeId, { html: change.after }));
+        remember(this.patchCommandFor(change.nodeId, { html: change.after }, this.markupText(change.before)));
       }
     }
     for (const change of payload.attributes) {
@@ -258,7 +265,7 @@ export class DynamicNodeManager {
         path: located.path,
         patch: {
           styles,
-          ...(located.locator ? { locator: located.locator } : {})
+          ...(located.locator ? { locator: located.locator, guarded: true } as const : {})
         }
       });
       groups.set(located.anchor, entries);
@@ -270,9 +277,16 @@ export class DynamicNodeManager {
     return commands;
   }
 
+  private markupText(html: string): string {
+    const template = document.createElement("template");
+    replaceEditableContent(template, html);
+    return template.content.textContent ?? "";
+  }
+
   private patchCommandFor(
     nodeId: string,
-    patch: DynamicNodePatch
+    patch: DynamicNodePatch,
+    expectedText?: string
   ): CommandPayload[] {
     const located = this.locateByDynamicId(nodeId);
     if (!located) return [];
@@ -284,7 +298,9 @@ export class DynamicNodeManager {
         path: located.path,
         patch: {
           ...persistedPatch,
-          ...(located.locator ? { locator: located.locator } : {})
+          ...(located.locator ? { locator: located.locator, guarded: true } as const : {}),
+          ...(expectedText !== undefined
+            ? { expectedText, expectedTag: located.elementTag, guarded: true, textEdit: true } as const : {})
         }
       }
     ]);
@@ -346,6 +362,7 @@ export class DynamicNodeManager {
     anchor: HTMLElement;
     path: string;
     locator?: DynamicNodePatch["locator"];
+    elementTag: string;
   } | null {
     const element = document.querySelector<HTMLElement>(
       `[data-hs-id="${nodeId}"]`
@@ -358,6 +375,7 @@ export class DynamicNodeManager {
     return {
       anchor,
       path,
+      elementTag: element.localName,
       locator: this.stableLocator(anchor, element)
     };
   }
@@ -439,6 +457,13 @@ export class DynamicNodeManager {
       if (patch.html !== undefined) current.html = patch.html;
       if (patch.attrs) {
         current.attrs = { ...current.attrs, ...patch.attrs };
+      }
+      if (patch.locator) current.locator = patch.locator;
+      if (patch.guarded) current.guarded = true;
+      if (patch.textEdit) current.textEdit = true;
+      if (patch.expectedText !== undefined && current.expectedText === undefined) {
+        current.expectedText = patch.expectedText;
+        current.expectedTag = patch.expectedTag;
       }
       manifest[path] = current;
     }
@@ -529,8 +554,27 @@ export class DynamicNodeManager {
     )) {
       const manifest = this.readManifest(anchor);
       for (const [path, patch] of Object.entries(manifest)) {
-        const element = this.locateByPath(anchor, path, patch.locator);
-        if (element) this.applyPatch(element, patch);
+        if (!patch || typeof patch !== "object") continue;
+        if (this.readOnly && (!patch.guarded || !patch.textEdit
+            || typeof patch.expectedText !== "string" || typeof patch.expectedTag !== "string")) continue;
+        const element = this.locateByPath(anchor, path, patch.locator, patch.guarded);
+        if (!element || element.closest("[contenteditable=true]") || element.querySelector("[contenteditable=true]")) continue;
+        if (patch.expectedText !== undefined) {
+          if (element.localName !== patch.expectedTag || element.textContent !== patch.expectedText) continue;
+          if (!patch.locator) {
+            const expected = [...anchor.querySelectorAll("*")].filter((candidate) =>
+              candidate.localName === patch.expectedTag && candidate.textContent === patch.expectedText
+            );
+            // Never map an unkeyed edit onto a different row or repeated label.
+            if (expected.length !== 1 || expected[0] !== element) continue;
+          }
+        }
+        // Reading does not replay dynamic styles, mutations to author
+        // attributes, or frozen subtree patches. Only a scoped text edit.
+        this.applyPatch(element, this.readOnly ? {
+          text: typeof patch.text === "string" ? patch.text : undefined,
+          html: typeof patch.html === "string" ? patch.html : undefined
+        } : patch);
       }
     }
   }
@@ -538,17 +582,19 @@ export class DynamicNodeManager {
   private locateByPath(
     anchor: Element,
     path: string,
-    locator?: DynamicNodePatch["locator"]
+    locator?: DynamicNodePatch["locator"],
+    guarded = false
   ): HTMLElement | null {
-    if (locator) {
+    if (locator && typeof locator.value === "string"
+        && ["id", "data-key", "data-id", "data-uid"].includes(locator.attribute)) {
       const located = [...anchor.querySelectorAll<HTMLElement>(
-        `${locator.tagName}[${locator.attribute}]`
-      )].find(
-        (candidate) =>
-          candidate.getAttribute(locator.attribute) === locator.value
+        `[${locator.attribute}]`
+      )].filter((candidate) =>
+        candidate.localName === locator.tagName && candidate.getAttribute(locator.attribute) === locator.value
       );
-      if (located) return located;
+      if (located.length === 1) return located[0]!;
     }
+    if (locator && guarded) return null;
     if (path === ANCHOR_SELF_PATH) {
       return anchor instanceof HTMLElement ? anchor : null;
     }

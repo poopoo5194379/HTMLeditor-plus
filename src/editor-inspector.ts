@@ -125,6 +125,9 @@ export class EditorInspector {
       });
     } else if (selection.canEditRichText) {
       this.button(parent, "在画布中编辑文字", () => this.actions.send({ action: "edit-selected" }));
+    } else if (!selection.chart && selection.tagName !== "img") {
+      parent.createEl("p", { cls: "setting-item-description",
+        text: this.t("此元素不是可直接编辑的文字。若包含文字，请双击画布上的具体文字。") });
     }
 
     if (selection.tagName.toLowerCase() === "img") {

@@ -2,6 +2,7 @@ import { parse, serializeOuter } from "parse5";
 import { parseHTML } from "linkedom";
 import { applyCommandToHtml } from "./core/domain/document/html-document";
 import { injectChartOverrideBootstrap } from "./chart-override-bootstrap";
+import { beforeTextForRichEdit, rememberTextOverride } from "./text-overrides";
 import { newNodeId } from "./core/shared/ids";
 import { addHeadingAnchors } from "./html-knowledge";
 import type { CommandPayload } from "./core/domain/commands/schema";
@@ -52,7 +53,25 @@ export class DocumentSession {
   }
 
   apply(command: CommandPayload): void {
-    const next = applyCommandToHtml(this.working, command);
+    let next = applyCommandToHtml(this.working, command);
+    if ((command.type === "text.set" || command.type === "text.patchStyle") && next !== this.working) {
+      const updated = parseHTML(next).document;
+      // Static-only documents need no replay metadata.
+      const canRepaint = updated.querySelector("script:not([type]),script[type=module],script[type*=javascript]")
+        || [...updated.querySelectorAll("*")].some((element) =>
+          [...element.attributes].some(({ name }) => name.startsWith("on"))
+        );
+      if (canRepaint) {
+        const node = [...updated.querySelectorAll("[data-hs-id]")].find((candidate) =>
+          candidate.getAttribute("data-hs-id") === command.nodeId
+        );
+        if (node) {
+          const before = command.type === "text.set" ? command.before : beforeTextForRichEdit(node, command.before);
+          if (before !== undefined) rememberTextOverride(node, before, node.textContent ?? "");
+          next = "<!doctype html>\n" + updated.documentElement.outerHTML;
+        }
+      }
+    }
     if (next === this.working) return;
     this.undoStack.push(this.working);
     // History is kept in memory for the current tab.
