@@ -304,6 +304,12 @@ export async function prepareCanvasDocument(
   }
 
   const head = document.head;
+  if (!editor && !fragment) {
+    head.append(sourceStylesheet(document, `
+      ::highlight(he-find) { background: #ffe28a; color: #241e0d; }
+      ::highlight(he-current) { background: #ff9a45; color: #241e0d; text-decoration: underline; }
+    `));
+  }
   const builtInCharts = Boolean(document.querySelector("[data-hs-chart]"));
   const meta = document.createElement("meta");
   meta.setAttribute("http-equiv", "Content-Security-Policy");

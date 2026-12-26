@@ -1,3 +1,5 @@
+import { installReader } from "./reader-search";
+
 (() => {
   // The packaged script runs first in the sandbox, before author scripts.
   const channel = new MessageChannel();
@@ -16,7 +18,18 @@
     }
   }
 
+  let search: ReturnType<typeof installReader> | undefined;
   channel.port1.onmessage = ({ data }) => {
+    if (data?.type === "reader") {
+      search ??= installReader(send);
+      return;
+    }
+    if (data?.type === "search" && typeof data.query === "string") {
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => search?.(data.query, data.step), { once: true });
+      } else search?.(data.query, data.step);
+      return;
+    }
     if (typeof data !== "string") return;
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => reveal(data), { once: true });
     else reveal(data);

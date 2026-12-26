@@ -14,6 +14,7 @@ import { prepareCanvasDocument, type CanvasDocument, type FileResources } from "
 import { addHeadingAnchors, localDocumentLink, makeDocumentHref, readHtmlKnowledge, readHtmlProperties, writeHtmlProperties, type HtmlAnchor, type HtmlProperties } from "./html-knowledge";
 import { ChaptersModal, LinkFileModal, PropertiesModal } from "./knowledge-modals";
 import { htmlEmbedMarkdown } from "./html-embed-fragment";
+import { ReaderTools } from "./reader-tools";
 
 export const VIEW_TYPE = "sierrastudio-html";
 
@@ -64,6 +65,9 @@ export class HtmlEditorView extends EditableFileView {
   private propertiesButton!: HTMLButtonElement;
   private chaptersButton!: HTMLButtonElement;
   private fullscreenButton!: HTMLButtonElement;
+  private findButton!: HTMLButtonElement;
+  private fullscreenFindButton!: HTMLButtonElement;
+  private readerTools!: ReaderTools;
   private exitFullscreenButton!: HTMLButtonElement;
   private linkButton!: HTMLButtonElement;
   private textSelected = false;
@@ -129,6 +133,7 @@ export class HtmlEditorView extends EditableFileView {
     const documents = controls.createDiv({ cls: "ss-html-toolbar-group ss-html-document-actions" });
     this.propertiesButton = this.button(documents, "file-text", () => this.openProperties());
     this.chaptersButton = this.button(documents, "list-tree", () => this.openChapters());
+    this.findButton = this.button(documents, "search", () => this.readerTools.open());
     this.fullscreenButton = this.button(documents, "maximize", () => this.toggleFullscreen());
     this.linkButton = this.button(documents, "link", () => this.openInternalLink());
     this.linkButton.addEventListener("mousedown", (event) => event.preventDefault());
@@ -161,12 +166,28 @@ export class HtmlEditorView extends EditableFileView {
 
     const layout = this.contentEl.createDiv({ cls: "ss-html-layout" });
     this.stage = layout.createDiv({ cls: "ss-html-canvas" });
+    this.readerTools = new ReaderTools(this.stage, this.t, (anchor) => {
+      const file = this.activeFile!;
+      const saved = readHtmlKnowledge(this.session!.source).anchors.find(item => item.id === anchor);
+      return this.app.fileManager.generateMarkdownLink(file, "", saved ? "#" + encodeURIComponent(saved.id) : "");
+    });
+    this.fullscreenFindButton = this.button(this.stage, "search", () => this.readerTools.open(),
+      "ss-html-fullscreen-find ss-html-icon-only");
+    this.fullscreenFindButton.hidden = true;
+    this.registerDomEvent(this.contentEl, "keydown", (event) => {
+      if (!this.reading || !this.navigationPort || event.isComposing || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.readerTools.open();
+    }, true);
     this.exitFullscreenButton = this.button(this.stage, "minimize", () => this.toggleFullscreen(), "ss-html-exit-fullscreen");
     this.exitFullscreenButton.hidden = true;
     this.stageContent = this.stage.createDiv({ cls: "ss-html-canvas-content" });
     this.registerDomEvent(this.stage, "fullscreenchange", () => {
       const active = this.stage.ownerDocument.fullscreenElement === this.stage;
       this.exitFullscreenButton.hidden = !active;
+      this.fullscreenFindButton.hidden = !active;
       (active ? this.exitFullscreenButton : this.fullscreenButton).focus({ preventScroll: true });
     });
     this.inspector = layout.createDiv({ cls: "ss-html-inspector" });
@@ -263,6 +284,7 @@ export class HtmlEditorView extends EditableFileView {
     if (!this.mounted) return;
     this.updateToolbar();
     this.refreshLanguageControl();
+    this.readerTools.refreshLanguage();
     this.inspectorPanel.refreshLanguage();
     this.renderMessage();
     if (this.frame) this.frame.title = this.t("HTML 画布");
@@ -304,6 +326,10 @@ export class HtmlEditorView extends EditableFileView {
     this.labelButton(this.propertiesButton, "HTML 文件属性", "文件属性");
     this.labelButton(this.chaptersButton, "HTML 章节", "章节");
     this.labelButton(this.fullscreenButton, "全屏阅读");
+    this.labelButton(this.findButton, "在当前 HTML 中查找", "页内查找");
+    this.labelButton(this.fullscreenFindButton, "在当前 HTML 中查找");
+    this.findButton.hidden = !this.reading;
+    this.findButton.disabled = !this.navigationPort;
     this.labelButton(this.exitFullscreenButton, "退出全屏");
     this.fullscreenButton.hidden = !this.reading || !this.stage.ownerDocument.fullscreenEnabled;
     this.fullscreenButton.disabled = !this.session;
@@ -471,6 +497,7 @@ export class HtmlEditorView extends EditableFileView {
     this.port = null;
     this.navigationPort?.close();
     this.navigationPort = null;
+    this.readerTools?.connect(null);
     this.frame?.remove();
     this.frame = null;
     this.canvas = null;
@@ -549,7 +576,10 @@ export class HtmlEditorView extends EditableFileView {
     }
     if (!this.navigationPort && !this.waitingForSource && event.data?.source === "html-editor-plus-navigation") {
       this.navigationPort = port;
+      if (this.reading) this.readerTools.connect(port);
+      this.findButton.disabled = !this.reading;
       port.onmessage = ({ data }) => {
+        if (this.reading) this.readerTools.receive(data);
         if (typeof data?.href === "string" && data.href.length <= 4096 && typeof data.newTab === "boolean") {
           void this.followLink(data.href, data.newTab);
         }

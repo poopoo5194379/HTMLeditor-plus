@@ -598,6 +598,76 @@ test("Markdown embeds a chapter, a card and a chart and follows vault changes", 
     await writeFile(join(vault, "Notes", "引用.md"), "# 行业观察\n\n" + blocks.join("\n\n"));
   }));
 
+test("reader finds visible text across inline tags and copies a linked Markdown selection", { timeout: 60_000 },
+  () => withTestVault(async ({ page, vault }) => {
+    const path = "Research report.html";
+    await openVaultFile(page, path);
+    const view = page.locator(".ss-html-editor");
+    const frame = page.frameLocator('iframe[title="HTML 画布"]');
+    const search = view.getByRole("searchbox", { name: "在当前 HTML 中查找" });
+    const count = view.locator(".ss-html-find [role=status]");
+    await frame.locator("#first").click();
+    await page.keyboard.press("Control+f");
+    await search.waitFor();
+    await search.fill("复购率");
+    await until(async () => await count.textContent() === "1 / 2", "visible matches only");
+    assert.equal(await frame.locator("body").evaluate(() => CSS.highlights.get("he-find").size), 2);
+    await search.press("Enter");
+    await until(async () => await count.textContent() === "2 / 2", "next match");
+    await until(() => frame.locator("#second").evaluate(el => el.getBoundingClientRect().top < innerHeight), "scroll to second match");
+    await search.press("Shift+Enter");
+    await until(async () => await count.textContent() === "1 / 2", "previous match");
+    await search.fill("无结果");
+    await until(async () => await count.textContent() === "无匹配", "empty results");
+    await search.press("Escape");
+    assert.equal(await search.isVisible(), false);
+    await until(() => frame.locator("body").evaluate(() => !CSS.highlights.has("he-find")), "clears highlights");
+    await view.getByRole("button", { name: "全屏阅读", exact: true }).click();
+    await view.getByRole("button", { name: "退出全屏" }).waitFor();
+    await view.getByRole("button", { name: "在当前 HTML 中查找", exact: true }).last().click();
+    await search.fill("复购率");
+    await until(async () => await count.textContent() === "1 / 2", "fullscreen results");
+    await view.getByRole("button", { name: "上一个匹配" }).click();
+    await until(async () => await count.textContent() === "2 / 2", "wrap around");
+    await view.getByRole("button", { name: "关闭查找" }).click();
+    await view.getByRole("button", { name: "退出全屏" }).click();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true, value: async (value) => { window.readerClipboard = value; }
+      });
+    });
+    await frame.locator("#second").evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+    });
+    await view.getByRole("button", { name: "复制纯文本" }).click();
+    assert.equal(await page.evaluate(() => window.readerClipboard), "复购率升至 35%");
+    await view.getByRole("button", { name: "复制为 Markdown" }).click();
+    const copied = await page.evaluate(() => window.readerClipboard);
+    assert.match(copied, /复\*\*购率\*\*升至 35%/);
+    assert.match(copied, /#results/);
+    assert.equal(await readFile(join(vault, path), "utf8"), readerReport);
+    await page.evaluate(async (text) => { await window.app.vault.create("Notes.md", text); }, copied);
+    await page.evaluate(async () => {
+      await window.app.workspace.getLeaf(false).setViewState({
+        type: "markdown", active: true, state: { file: "Notes.md", mode: "preview" }
+      });
+    });
+    await page.locator(".markdown-preview-view:visible a.internal-link").click();
+    await until(() => frame.locator("#results").evaluate(() => location.hash === "#results", { timeout: 700 }), "source chapter");
+  }, async (vault) => {
+    await writeFile(join(vault, "Research report.html"), readerReport);
+  }));
+
+const readerReport = `<!doctype html><html><body>
+  <h2>概况</h2><p id="first">复<strong>购</strong>率</p>
+  <p hidden>复购率</p><script>window.hiddenText="复购率"</script>
+  <div style="height:1800px"></div>
+  <h2 id="results">结论</h2><p id="second">复<strong>购率</strong>升至 35%</p>
+  <div style="height:1600px"></div></body></html>`;
+
 test("HTML reading fills the pane and switches fullscreen without replacing the document", { timeout: 45_000 },
   () => withTestVault(async ({ page }) => {
     await page.evaluate(() => { window.app.workspace.leftSplit.collapse(); window.app.workspace.rightSplit.collapse(); });
@@ -730,6 +800,22 @@ test("phone emulation opens HTML and saves edits without Node or Electron", { ti
     await frame.locator("#echart canvas").first().waitFor();
     await frame.locator("#plotly svg.main-svg").first().waitFor();
     assert.ok(await toolbar.evaluate((node) => node.scrollWidth <= node.clientWidth));
+    await toolbar.getByRole("button", { name: "在当前 HTML 中查找" }).click();
+    const search = page.getByRole("searchbox", { name: "在当前 HTML 中查找" });
+    await search.fill("季度渠道报告");
+    const bar = page.locator(".ss-html-find");
+    await until(async () => await bar.locator("[role=status]").textContent() === "1 / 1", "phone search");
+    assert.ok(await bar.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await bar.getByRole("button", { name: "关闭查找" }).click();
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true, value: async (value) => { window.readerClipboard = value; }
+      });
+    });
+    await frame.locator("#headline").evaluate(el => window.getSelection().selectAllChildren(el));
+    await page.getByRole("button", { name: "复制为 Markdown" }).click();
+    assert.match(await page.evaluate(() => window.readerClipboard), /季度渠道报告/);
+    await frame.locator("body").evaluate(() => window.getSelection().removeAllRanges());
     await frame.locator("#check").click();
     assert.equal(await frame.locator("#check").textContent(), "交互正常");
     await page.getByRole("button", { name: "进入编辑", exact: true }).click();
@@ -952,4 +1038,10 @@ test("release search locates inline Chinese at the far end of a long HTML course
     await until(() => frame.locator('[id="he-section-练习-360"]').evaluate(() => decodeURIComponent(location.hash) === "#he-section-练习-360", { timeout: 1200 }), "found the final duplicate-title chapter");
     assert.ok(await frame.locator('h2[id="he-section-练习-360"]').evaluate((heading) => heading.getBoundingClientRect().top < innerHeight));
     t.diagnostic(`360 chapters; ${Buffer.byteLength(longCourse)} source bytes; search and navigation ${Date.now() - start} ms`);
+    const view = page.locator(".ss-html-editor");
+    await view.getByRole("button", { name: "在当前 HTML 中查找", exact: true }).click();
+    const search = view.getByRole("searchbox", { name: "在当前 HTML 中查找" });
+    await search.fill("课末连续文本");
+    await until(async () => await view.locator(".ss-html-find [role=status]").textContent() === "1 / 1", "find at end of long course");
+    assert.equal(await frame.locator("body").evaluate(() => [...CSS.highlights.get("he-current")][0].toString()), "课末连续文本");
   }, async (vault) => { await writeFile(join(vault, "Course.html"), longCourse); }));

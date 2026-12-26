@@ -26,6 +26,8 @@ The three individual release files, `main.js`, `manifest.json`, and `styles.css`
 
 - Open your own `.html` or `.htm` file in the vault, or open the command palette and run **HTMLeditor+: Import HTML file**. Import follows Obsidian’s attachment location setting. Keep any companion images, styles, and scripts in the same relative locations as in the original document.
 - HTML opens in reading mode and fills the content pane. Select **Read fullscreen** in the toolbar to expand the document. Press **Esc** or select **Exit fullscreen** to return.
+- In reading or fullscreen mode, use the search icon or press `Ctrl/Cmd+F` to find visible text on the current page. Press `Enter` for the next match, `Shift+Enter` for the previous one, and `Esc` to close the search bar.
+- Select text and choose **Copy as Markdown** or **Copy plain text**. Markdown retains common formatting and includes a source link to the chapter when available.
 - Click **Edit** and select an element. The right-hand Properties panel includes content, layout, typography, and appearance. Select a table to edit its cells in a grid or paste tab-separated data.
 - On supported charts, edit the title, color, legend, and data. Use the grid for common data points and JSON for complex configurations.
 - Click **Save** or press `Ctrl/Cmd+S`. If the file changed on disk, **Save edited copy** preserves both versions.

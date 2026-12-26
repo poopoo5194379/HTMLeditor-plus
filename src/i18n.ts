@@ -1,5 +1,15 @@
 
 const english = {
+  "在当前 HTML 中查找": "Find in this HTML file",
+  "页内查找": "Find",
+  "上一个匹配": "Previous match",
+  "下一个匹配": "Next match",
+  "关闭查找": "Close search",
+  "无匹配": "No matches",
+  "复制为 Markdown": "Copy as Markdown",
+  "复制纯文本": "Copy plain text",
+  "已复制选区": "Selection copied",
+  "无法复制选区，请检查剪贴板权限。": "Could not copy the selection. Check clipboard permissions.",
   "界面语言": "Interface language",
   "选择插件显示语言。": "Choose the language used by the plugin.",
   "跟随 Obsidian": "Follow Obsidian",
